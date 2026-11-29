@@ -56,7 +56,7 @@ DATA_DIR=./data-demo node scripts/seed-demo.js   # 演示数据（独立目录�
 - 提交信息中文：发版 `vX.Y.Z: 要点`，过程提交 `docs:` / `fix:` / `feat:` / `test:` 前缀
 
 **质量**
-- 每个业务功能配 `test/verify-*.js` 套件并登记 `run-all.js`；**全量套件全绿才算完成，数量以 run-all.js 为准**（Windows 本地也要绿）
+- 每个业务功能配 `test/verify-*.js` 套件并登记 `run-all.js`；**全量套件全绿才算完成，数量以 run-all.js 为准**（Windows 本地也要绿）；**任何最后一次代码/模板微调后、提交推送前，必须重新执行 `node test/selfcheck-static.js` 与 `node test/run-all.js`，严禁复用改动前的旧测试结果**
 - 内容卡片必须自然高度、按任务约束宽度；分类与标签自动换行，禁止为保持紧凑给普通内容添加内部纵向限高滚动
 - 修改公共 UI 必须主动复核所有受影响页面与设置/编辑变体、明暗主题及移动断点；不能仅凭无溢出断言宣称视觉验收完成
 - 全站 UI/UX 保持设计统一：同操作栏按钮须统一 `.btn` / `.btn-primary` / `.btn-danger` 风格与层级（禁混用无边框 `btn-ghost` 与内联改色）；禁止用裸 `<details><summary>` 小箭头一行字折叠承载核心功能，独立业务模块应以统一 `.card` 卡片直接呈现
