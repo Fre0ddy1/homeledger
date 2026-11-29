@@ -116,6 +116,7 @@
                 </div>
               </div>
               <div class="txn-col-tags">
+                <% if (g.basis === 'created') { %><span class="chip">交易日期 <time datetime="<%= t.txn_date %>"><%= t.txn_date %></time></span><% } %>
                 <% if (t.tag_names) { %>
                   <% t.tag_names.split(' ').forEach(function(tag){ %><span class="tag-pill"><%= tag %></span><% }); %>
                 <% } %>
@@ -147,10 +148,9 @@
                 <% if (t.source === 'subscription') { %><span class="chip primary">订阅</span><% } %>
               </div>
               <div class="txn-col-time">
-                <% if (g.basis === 'created') { %><time datetime="<%= t.txn_date %>"><%= t.txn_date.slice(5) %></time> <% } %>
                 <% if (t.txn_time_label) { %>
                   <time datetime="<%= t.txn_date %>T<%= t.txn_time %>"><%= t.txn_time_label %></time>
-                <% } else if (g.basis !== 'created') { %>
+                <% } else { %>
                   <span class="muted">—</span>
                 <% } %>
               </div>
