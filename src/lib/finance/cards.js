@@ -1,6 +1,40 @@
 'use strict';
 const db=require('../../db'),c=require('./common'),crypto=require('node:crypto'),clock=require('../transaction-time');
-function profile(lid,id){c.account(lid,id,{type:'credit'});const p=db.get('SELECT * FROM credit_profiles WHERE ledger_id=? AND account_id=?',lid,Number(id));if(!p)throw Error('请先设置这张信用卡的账单日和还款日');p.rules=JSON.parse(p.rules_json||'[]');if(!p.rules.length)p.rules=[{effective_from:'0001-01-01',bill_day:p.bill_day,due_day:p.due_day,due_month_offset:p.due_month_offset}];return p;}
+const CREDIT_PRESETS = [
+  { key: 'huabei', name: '支付宝花呗', institution: '蚂蚁消费金融', type: 'credit_line', icon: '⚡', billing_mode: 'statement', bill_day: 1, due_day: 9, due_month_offset: 0, hint: '1日出账 · 9日同月还' },
+  { key: 'baitiao', name: '京东白条', institution: '京东金融', type: 'credit_line', icon: '⚡', billing_mode: 'statement', bill_day: 15, due_day: 10, due_month_offset: 1, hint: '15日出账 · 次月10日还' },
+  { key: 'meituan', name: '美团月付', institution: '美团金融', type: 'credit_line', icon: '⚡', billing_mode: 'statement', bill_day: 1, due_day: 8, due_month_offset: 0, hint: '1日出账 · 8日同月还' },
+  { key: 'douyin', name: '抖音月付', institution: '抖音支付', type: 'credit_line', icon: '⚡', billing_mode: 'statement', bill_day: 1, due_day: 6, due_month_offset: 0, hint: '1日出账 · 6日同月还' },
+  { key: 'fenfu', name: '微信分付', institution: '财付通', type: 'credit_line', icon: '⚡', billing_mode: 'revolving', bill_day: null, due_day: null, due_month_offset: 0, hint: '随借随还 · 按日计息' },
+  { key: 'credit', name: '银行信用卡', institution: '', type: 'credit', icon: '💳', billing_mode: 'statement', bill_day: 20, due_day: 10, due_month_offset: 1, hint: '自定义账单日与还款日' },
+];
+function creditMetrics(account, prof = null) {
+  const isCredit = db.isCreditAccountType(account?.type);
+  const balance = Number(account?.balance_cents || 0);
+  const used_cents = isCredit ? Math.max(0, -balance) : 0;
+  const overpaid_cents = isCredit ? Math.max(0, balance) : 0;
+  const limit = isCredit && account?.credit_limit != null && Number(account.credit_limit) > 0 ? Number(account.credit_limit) : null;
+  const available_cents = limit != null ? Math.max(0, limit + balance) : null;
+  const utilization_pct = limit != null ? Math.min(100, Math.round((used_cents / limit) * 1000) / 10) : null;
+  const billing_mode = isCredit && account?.billing_mode === 'revolving' ? 'revolving' : 'statement';
+  const bill_day = prof?.bill_day ?? account?.bill_day ?? null;
+  const due_day = prof?.due_day ?? account?.due_day ?? null;
+  const due_month_offset = prof?.due_month_offset ?? (account?.due_month_offset ?? 1);
+  let next_due_date = null, days_until_due = null;
+  if (isCredit && billing_mode === 'statement' && bill_day && due_day) {
+    const today = db.todayStr();
+    const candidates = [-1, 0, 1].map((delta) => {
+      const close = c.monthDate(today, delta, bill_day);
+      return c.monthDate(close, due_month_offset, due_day);
+    }).filter((d) => d >= today).sort();
+    next_due_date = candidates[0] || null;
+    if (next_due_date) {
+      days_until_due = Math.round((Date.parse(next_due_date + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
+    }
+  }
+  return { is_credit: isCredit, billing_mode, used_cents, overpaid_cents, credit_limit: limit, available_cents, utilization_pct, bill_day, due_day, due_month_offset, next_due_date, days_until_due };
+}
+function profile(lid,id){const account=c.account(lid,id,{type:'credit'});const p=db.get('SELECT * FROM credit_profiles WHERE ledger_id=? AND account_id=?',lid,Number(id));if(!p)throw Error(account.type==='credit_line'?'请先设置此消费信用账户的账单日和还款日':'请先设置这张信用卡的账单日和还款日');p.rules=JSON.parse(p.rules_json||'[]');if(!p.rules.length)p.rules=[{effective_from:'0001-01-01',bill_day:p.bill_day,due_day:p.due_day,due_month_offset:p.due_month_offset}];return p;}
 function ruleFor(p,date){return [...p.rules].reverse().find(r=>r.effective_from<=date)||p.rules[0];}
 function closingFor(date,day){let close=c.monthDate(date,0,day);if(date>close)close=c.monthDate(date,1,day);return close;}
 function nextClosing(p,after){for(let n=0;n<4;n++)for(const rule of p.rules){const close=c.monthDate(after,n,rule.bill_day);if(close>after&&ruleFor(p,close).bill_day===rule.bill_day)return close;}throw Error('无法推进账期');}
@@ -20,7 +54,7 @@ function configure(lid,id,body){return db.tx(()=>{
  const remind=body.remind_enabled===undefined?(old?.remind_enabled??1):([true,1,'1'].includes(body.remind_enabled)?1:0);
  db.run('INSERT INTO credit_profiles(account_id,ledger_id,bill_day,due_day,due_month_offset,remind_enabled,created_at,rules_json)VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET bill_day=excluded.bill_day,due_day=excluded.due_day,due_month_offset=excluded.due_month_offset,remind_enabled=excluded.remind_enabled,rules_json=excluded.rules_json',Number(id),lid,bill,due,offset,remind,db.nowStr(),JSON.stringify(rules));
  const opening=old?.opening_closing||c.date(body.opening_closing||closingFor(db.todayStr(),bill));db.run('UPDATE credit_profiles SET opening_closing=? WHERE ledger_id=? AND account_id=?',opening,lid,Number(id));
- db.run('UPDATE accounts SET bill_day=?,due_day=? WHERE ledger_id=? AND id=?',bill,due,lid,Number(id));refresh(lid,id);return detail(lid,id);
+ db.run('UPDATE accounts SET bill_day=?,due_day=?,due_month_offset=?,billing_mode=? WHERE ledger_id=? AND id=?',bill,due,offset,'statement',lid,Number(id));refresh(lid,id);return detail(lid,id);
 });}
 function expected(lid,id){
  const p=profile(lid,id),groups=new Map(),plans=db.all('SELECT * FROM credit_plans WHERE ledger_id=? AND account_id=? AND deleted_at IS NULL',lid,Number(id)),planIds=new Set(plans.map(x=>x.transaction_id));
@@ -75,8 +109,17 @@ function statements(lid,id){
  return rows.map(row=>({...row,remaining_cents:Math.max(0,row.total_cents-row.paid_cents-row.credit_applied_cents)}));
 }
 function statementDetail(lid,id){const raw=c.row('credit_statements',lid,id);refresh(lid,raw.account_id);const s=statements(lid,raw.account_id).find(x=>x.id===raw.id),items=db.all('SELECT i.*,t.txn_date,CASE WHEN i.item_key LIKE \'txn:%\' THEN t.txn_time ELSE NULL END AS txn_time,t.posted_date,t.deleted_at AS transaction_deleted FROM credit_statement_items i LEFT JOIN transactions t ON t.id=i.transaction_id AND t.ledger_id=i.ledger_id WHERE i.ledger_id=? AND i.statement_id=? ORDER BY i.id',lid,s.id);return {...s,items,expected_items:expected(lid,raw.account_id).get(raw.closing_date)?.items||[],allocations:db.all("SELECT a.*,p.txn_date,p.txn_time,p.deleted_at,p.amount_cents FROM finance_allocations a JOIN finance_payments p ON p.id=a.payment_id WHERE a.ledger_id=? AND a.target_kind='card' AND a.target_id=? ORDER BY p.id",lid,s.id)};}
-function detail(lid,id){refresh(lid,id);const account=c.account(lid,id,{type:'credit'}),p=profile(lid,id),bills=statements(lid,id),payments=db.all("SELECT p.*,p.amount_cents-COALESCE((SELECT SUM(a.principal_cents) FROM finance_allocations a WHERE a.payment_id=p.id),0) AS unallocated_cents FROM finance_payments p WHERE p.ledger_id=? AND p.target_kind='card' AND p.target_id=? ORDER BY p.id DESC",lid,Number(id));return {account,profile:p,statements:bills,payments,plans:db.all('SELECT * FROM credit_plans WHERE ledger_id=? AND account_id=? ORDER BY id DESC',lid,Number(id)),outstanding_cents:Math.max(0,-account.balance_cents),overpaid_cents:Math.max(0,account.balance_cents),unallocated_cents:payments.filter(p=>!p.deleted_at).reduce((s,p)=>s+p.unallocated_cents,0)};}
-function list(lid){return db.all("SELECT a.*,a.bill_day AS account_bill_day,a.due_day AS account_due_day,p.bill_day,p.due_day,p.due_month_offset FROM accounts a LEFT JOIN credit_profiles p ON p.account_id=a.id AND p.ledger_id=a.ledger_id WHERE a.ledger_id=? AND a.type='credit' AND a.is_archived=0 ORDER BY a.id",lid);}
+function detail(lid,id){
+ const account=c.account(lid,id,{type:'credit'});
+ const payments=db.all("SELECT p.*,p.amount_cents-COALESCE((SELECT SUM(a.principal_cents) FROM finance_allocations a WHERE a.payment_id=p.id),0) AS unallocated_cents FROM finance_payments p WHERE p.ledger_id=? AND p.target_kind='card' AND p.target_id=? ORDER BY p.id DESC",lid,Number(id));
+ if(account.billing_mode==='revolving'){
+  const metrics=creditMetrics(account,null);
+  return {account,profile:null,billing_mode:'revolving',...metrics,statements:[],payments,plans:[],outstanding_cents:metrics.used_cents,overpaid_cents:metrics.overpaid_cents,unallocated_cents:0};
+ }
+ refresh(lid,id);const p=profile(lid,id),bills=statements(lid,id),metrics=creditMetrics(account,p);
+ return {account,profile:p,billing_mode:'statement',...metrics,statements:bills,payments,plans:db.all('SELECT * FROM credit_plans WHERE ledger_id=? AND account_id=? ORDER BY id DESC',lid,Number(id)),outstanding_cents:Math.max(0,-account.balance_cents),overpaid_cents:Math.max(0,account.balance_cents),unallocated_cents:payments.filter(p=>!p.deleted_at).reduce((s,p)=>s+p.unallocated_cents,0)};
+}
+function list(lid){return db.all("SELECT a.*,a.bill_day AS account_bill_day,a.due_day AS account_due_day,a.due_month_offset AS account_due_month_offset,p.bill_day,p.due_day,p.due_month_offset FROM accounts a LEFT JOIN credit_profiles p ON p.account_id=a.id AND p.ledger_id=a.ledger_id WHERE a.ledger_id=? AND a.type IN ('credit','credit_line') AND a.is_archived=0 ORDER BY CASE a.type WHEN 'credit_line' THEN 0 ELSE 1 END,a.sort_order,a.id",lid).map(row=>({...row,...creditMetrics(row,row.due_month_offset!==null?row:null),due_month_offset:row.due_month_offset}));}
 function confirmStatement(lid,id,body){return db.tx(()=>{
  const old=c.row('credit_statements',lid,id);if(body.confirm!==true&&body.confirm!=='1')throw Error('请确认银行账单及校正金额');refresh(lid,old.account_id);const current=statementDetail(lid,id),value=body.confirmed_cents===undefined?current.computed_cents:Number(body.confirmed_cents);if(!Number.isSafeInteger(value)||Math.abs(value)>900000000000000)throw Error('银行账单金额无效');
  if(current.paid_cents>Math.max(0,value)){
@@ -108,4 +151,4 @@ function recordCharges(lid,id,body,uid){return db.tx(()=>{
  refresh(lid,s.account_id);if(s.confirmed_at)confirmStatement(lid,id,{confirm:true,confirmed_cents:body.confirmed_cents??s.confirmed_cents,note:body.note||s.note});db.run('INSERT INTO credit_charge_operations VALUES(?,?,?,?,?)',lid,key,s.id,signature,JSON.stringify(ids));return {transaction_ids:ids,txn_date:date,txn_time:txnTime,statement:statementDetail(lid,id)};
 });}
 function afterTransactions(lid,ids,extraAccounts=[]){const cards=new Set();for(const aid of extraAccounts)if(aid&&db.get('SELECT account_id FROM credit_profiles WHERE ledger_id=? AND account_id=?',lid,aid))cards.add(aid);for(const id of ids||[]){const t=db.get('SELECT account_id,to_account_id FROM transactions WHERE ledger_id=? AND id=?',lid,Number(id));if(t)for(const aid of [t.account_id,t.to_account_id])if(aid&&db.get('SELECT account_id FROM credit_profiles WHERE ledger_id=? AND account_id=?',lid,aid))cards.add(aid);}for(const id of cards)refresh(lid,id);}
-module.exports={profile,configure,closingFor,plannedClosing,refresh,statements,statementDetail,detail,list,confirmStatement,unconfirmStatement,guardTransaction,correctPosting,statementForTransaction,installment,cancelPlan,recordCharges,afterTransactions};
+module.exports={CREDIT_PRESETS,creditMetrics,profile,configure,closingFor,plannedClosing,refresh,statements,statementDetail,detail,list,confirmStatement,unconfirmStatement,guardTransaction,correctPosting,statementForTransaction,installment,cancelPlan,recordCharges,afterTransactions};

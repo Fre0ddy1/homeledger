@@ -91,6 +91,7 @@ router.get('/', auth.requireLogin, (req, res) => {
     tagId: req.query.tag_id ? Number(req.query.tag_id) : null,
     source: req.query.source || '',
     advanceRelated: req.query.advance_related === '1' ? '1' : '',
+    hasRefund: req.query.has_refund === '1' ? '1' : '',
     month: req.query.month || '',
     from: req.query.from || '',
     to: req.query.to || '',
@@ -102,9 +103,86 @@ router.get('/', auth.requireLogin, (req, res) => {
   };
   const result = txn.listTransactions(ledgerId, f);
   const form = fd.txFormData(ledgerId, req.session.userId);
+
+  // Scheme A Left Smart Filter Rail metrics (scoped to current date window)
+  const dateWhere = ['t.ledger_id = ?', 't.deleted_at IS NULL',
+    "NOT EXISTS (SELECT 1 FROM advance_txns ax JOIN advances ad ON ad.id=ax.advance_id WHERE ax.transaction_id=t.id AND ax.role<>'original' AND t.id<>ad.primary_transaction_id)"];
+  const dateParams = [ledgerId];
+  if (f.month) { dateWhere.push("strftime('%Y-%m', t.txn_date) = ?"); dateParams.push(f.month); }
+  if (f.from) { dateWhere.push('t.txn_date >= ?'); dateParams.push(f.from); }
+  if (f.to) { dateWhere.push('t.txn_date <= ?'); dateParams.push(f.to); }
+  const dwSql = dateWhere.join(' AND ');
+  const smartCounts = get(`
+    SELECT
+      COUNT(*) AS all_cnt,
+      SUM(CASE WHEN t.type IN ('expense','fee') THEN 1 ELSE 0 END) AS expense_cnt,
+      SUM(CASE WHEN t.type IN ('income','interest','refund','reimburse') THEN 1 ELSE 0 END) AS income_cnt,
+      SUM(CASE WHEN t.type = 'transfer' THEN 1 ELSE 0 END) AS transfer_cnt,
+      SUM(CASE WHEN t.is_reimbursable = 1 AND t.reimbursed_at IS NULL THEN 1 ELSE 0 END) AS reimb_cnt,
+      SUM(CASE WHEN EXISTS (SELECT 1 FROM transactions rf WHERE rf.ledger_id = t.ledger_id AND rf.refund_of_id = t.id AND rf.deleted_at IS NULL) THEN 1 ELSE 0 END) AS refund_cnt,
+      SUM(CASE WHEN t.source = 'subscription' THEN 1 ELSE 0 END) AS sub_cnt,
+      SUM(CASE WHEN t.source = 'ai_screenshot' THEN 1 ELSE 0 END) AS ai_cnt,
+      SUM(CASE WHEN EXISTS (SELECT 1 FROM advance_txns r JOIN advances p ON p.id=r.advance_id AND p.ledger_id=t.ledger_id WHERE r.transaction_id=t.id AND r.role<>'original' AND p.deleted_at IS NULL)
+        OR EXISTS (SELECT 1 FROM advance_collections c JOIN advances p ON p.id=c.advance_id AND p.ledger_id=t.ledger_id WHERE c.ledger_id=t.ledger_id AND (c.transaction_id=t.id OR c.excess_transaction_id=t.id) AND c.deleted_at IS NULL AND p.deleted_at IS NULL)
+        THEN 1 ELSE 0 END) AS adv_cnt
+    FROM transactions t WHERE ${dwSql}
+  `, ...dateParams) || {};
+  const accCountRows = all(`
+    SELECT aid, COUNT(*) AS cnt FROM (
+      SELECT t.account_id AS aid FROM transactions t WHERE ${dwSql} AND t.account_id IS NOT NULL
+      UNION ALL
+      SELECT t.to_account_id AS aid FROM transactions t WHERE ${dwSql} AND t.to_account_id IS NOT NULL AND t.to_account_id <> COALESCE(t.account_id, -1)
+    ) GROUP BY aid
+  `, ...dateParams, ...dateParams);
+  const accCountMap = {};
+  accCountRows.forEach((r) => { accCountMap[Number(r.aid)] = Number(r.cnt || 0); });
+  const topCatRows = all(`
+    SELECT COALESCE(pc.id, c.id) AS id, COALESCE(pc.name, c.name) AS name, COALESCE(pc.icon, c.icon, '🏷️') AS icon,
+      SUM(t.amount_base_cents) AS total_cents
+    FROM transactions t
+    JOIN categories c ON c.id = t.category_id
+    LEFT JOIN categories pc ON pc.id = c.parent_id
+    WHERE ${dwSql} AND t.type IN ('expense','fee')
+    GROUP BY COALESCE(pc.id, c.id)
+    ORDER BY total_cents DESC
+    LIMIT 4
+  `, ...dateParams);
+  const maxCatCents = topCatRows[0] ? Math.max(1, Number(topCatRows[0].total_cents)) : 1;
+  const topCategories = topCatRows.map((c) => ({
+    id: Number(c.id), name: c.name, icon: c.icon, total_cents: Number(c.total_cents),
+    pct: Math.max(8, Math.round((Number(c.total_cents) / maxCatCents) * 100)),
+  }));
+  const overview = txn.accountOverview(ledgerId);
+  const activeAccounts = overview.accounts || [];
+  const selectedAccount = f.accountId ? activeAccounts.find((a) => Number(a.id) === Number(f.accountId)) || null : null;
+  if (selectedAccount && selectedAccount.is_credit) {
+    const profile = get('SELECT account_id FROM credit_profiles WHERE ledger_id=? AND account_id=?', ledgerId, selectedAccount.id);
+    selectedAccount.repay_url = profile ? ('/finance/cards/' + selectedAccount.id) : '/finance';
+  }
+  const rail = {
+    counts: {
+      all: Number(smartCounts.all_cnt || 0),
+      expense: Number(smartCounts.expense_cnt || 0),
+      income: Number(smartCounts.income_cnt || 0),
+      transfer: Number(smartCounts.transfer_cnt || 0),
+      reimbursable: Number(smartCounts.reimb_cnt || 0),
+      advance: Number(smartCounts.adv_cnt || 0),
+      refunded: Number(smartCounts.refund_cnt || 0),
+      subscription: Number(smartCounts.sub_cnt || 0),
+      ai: Number(smartCounts.ai_cnt || 0),
+    },
+    accCountMap,
+    creditLineAccounts: activeAccounts.filter((a) => a.type === 'credit_line'),
+    creditCardAccounts: activeAccounts.filter((a) => a.type === 'credit'),
+    liquidAccounts: activeAccounts.filter((a) => ['debit', 'virtual', 'cash', 'prepaid'].includes(a.type)),
+    otherAccounts: activeAccounts.filter((a) => !['credit_line', 'credit', 'debit', 'virtual', 'cash', 'prepaid'].includes(a.type)),
+    selectedAccount,
+    topCategories,
+  };
+
   res.render('transactions', {
     title: '账单明细', activeNav: 'transactions',
-    f, result, groups: txn.groupByDate(result.rows,f.sort), form,
+    f, result, groups: txn.groupByDate(result.rows,f.sort), form, rail,
     family: require('../lib/ai').familyMembers(ledgerId),
     totalPages: result.pages,
   });

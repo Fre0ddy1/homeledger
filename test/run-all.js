@@ -37,6 +37,7 @@ const SUITES = [
   'verify-advances-api.js',
   'verify-cashflow.js',
   'verify-account-policy.js',
+  'verify-credit-line.js',
   'verify-simple-repayment.js',
   'verify-navigation.js',
   'verify-transactions.js',

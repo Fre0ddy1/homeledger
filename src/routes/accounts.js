@@ -1,7 +1,7 @@
 'use strict';
 /** 账户 / 分类 / 标签管理 */
 const express = require('express');
-const { all, get, run, nowStr, todayStr, ACCOUNT_TYPE_MAP } = require('../db');
+const { all, get, run, nowStr, todayStr, ACCOUNT_TYPE_MAP, isCreditAccountType } = require('../db');
 const auth = require('../lib/auth');
 const txn = require('../lib/txn');
 const fd = require('../lib/formdata');
@@ -28,26 +28,54 @@ router.get('/accounts', auth.requireLogin, (req, res) => {
   );
   const flowMap = new Map(flows.map((f) => [Number(f.account_id), f]));
   const financeLinks=new Map(all('SELECT id,account_id FROM finance_contracts WHERE ledger_id=?',ledgerId).map(f=>[Number(f.account_id),'/finance/loans/'+f.id]));
-  for(const p of all('SELECT account_id FROM credit_profiles WHERE ledger_id=?',ledgerId))financeLinks.set(Number(p.account_id),'/finance/cards/'+p.account_id);
+  const profileSet = new Set(all('SELECT account_id FROM credit_profiles WHERE ledger_id=?',ledgerId).map(p=>Number(p.account_id)));
+  for(const aid of profileSet)financeLinks.set(aid,'/finance/cards/'+aid);
   const managedAdvances=new Set(all('SELECT account_id FROM advance_accounts WHERE ledger_id=?',ledgerId).map(a=>Number(a.account_id)));
   for(const id of managedAdvances)financeLinks.set(id,'/advances');
-  const accounts = overview.accounts.map((a) => ({
-    managed_advance:managedAdvances.has(Number(a.id)),
-    ...a,
-    finance_url:financeLinks.get(Number(a.id))||null,
-    flow: flowMap.get(Number(a.id)) || { out: 0, inflow: 0 },
-    typeLabel: ACCOUNT_TYPE_MAP[a.type]?.label || a.type,
-    isLiability: ['credit', 'loan', 'payable'].includes(a.type),
-  }));
+  const recentRows = all(
+    `SELECT t.id, t.type, t.amount_cents, t.currency, t.txn_date, t.txn_time, t.merchant, t.note, t.account_id, t.to_account_id,
+            c.name AS category_name
+     FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
+     WHERE t.ledger_id = ? AND t.deleted_at IS NULL
+     ORDER BY t.txn_date DESC, COALESCE(t.txn_time, substr(t.created_at, 12, 8)) DESC, t.id DESC
+     LIMIT 300`,
+    ledgerId
+  );
+  const recentByAccount = new Map();
+  for (const r of recentRows) {
+    for (const aid of [r.account_id, r.to_account_id]) {
+      if (!aid) continue;
+      const list = recentByAccount.get(Number(aid)) || [];
+      if (list.length < 4) { list.push(r); recentByAccount.set(Number(aid), list); }
+    }
+  }
+  const accounts = overview.accounts.map((a) => {
+    const aid = Number(a.id);
+    const isRevolvingCredit = isCreditAccountType(a.type) && a.billing_mode === 'revolving';
+    const financeBound = financeLinks.has(aid);
+    const repayUrl = financeLinks.get(aid) || (isRevolvingCredit ? '/finance/cards/' + aid : (isCreditAccountType(a.type) ? '/finance' : null));
+    return {
+      managed_advance: managedAdvances.has(aid),
+      ...a,
+      finance_bound: financeBound,
+      finance_url: financeLinks.get(aid) || (isRevolvingCredit ? '/finance/cards/' + aid : null),
+      repay_url: repayUrl,
+      flow: flowMap.get(aid) || { out: 0, inflow: 0 },
+      recent_txns: recentByAccount.get(aid) || [],
+      typeLabel: ACCOUNT_TYPE_MAP[a.type]?.label || a.type,
+      isLiability: ['credit', 'credit_line', 'loan', 'payable'].includes(a.type),
+    };
+  });
   // 按类型分组
   const groups = {};
   for (const a of accounts) {
     (groups[a.type] = groups[a.type] || []).push(a);
   }
   const budgetsByAccount = all("SELECT * FROM budgets WHERE ledger_id = ? AND scope = 'account' AND is_active = 1", ledgerId);
+  const creditPresets = require('../lib/finance/cards').CREDIT_PRESETS;
   res.render('accounts', {
     title: '账户管理', activeNav: 'accounts',
-    accounts, archived, groups, overview, budgetsByAccount,
+    accounts, archived, groups, overview, budgetsByAccount, creditPresets, today: todayStr(),
   });
 });
 
@@ -56,22 +84,34 @@ router.post('/accounts', auth.requireLogin, auth.requireLedgerWrite, (req, res) 
   const name = String(req.body.name || '').trim();
   if (!name) { res.flash('error', '请填写账户名称'); return res.redirect('/accounts'); }
   const type = ACCOUNT_TYPE_MAP[req.body.type] ? req.body.type : 'cash';
-  const initial = u.parseAmountToCents(req.body.initial_balance);
+  const isCredit = isCreditAccountType(type);
+  const billingMode = isCredit && req.body.billing_mode === 'revolving' ? 'revolving' : 'statement';
+  let initial = u.parseAmountToCents(req.body.initial_balance);
+  if (isCredit && req.body.initial_debt !== undefined && String(req.body.initial_debt).trim() !== '') {
+    initial = -Math.abs(u.parseAmountToCents(req.body.initial_debt));
+  }
+  const billDay = isCredit && billingMode === 'statement' && req.body.bill_day ? Number(req.body.bill_day) : null;
+  const dueDay = isCredit && billingMode === 'statement' && req.body.due_day ? Number(req.body.due_day) : null;
+  const dueOffset = isCredit && req.body.due_month_offset !== undefined && req.body.due_month_offset !== '' ? Number(req.body.due_month_offset) : 1;
   const info = run(
     `INSERT INTO accounts (ledger_id, name, type, icon, currency, initial_cents, balance_cents, credit_limit,
-      bill_day, due_day, institution, card_no, note, include_in_net, sort_order, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      bill_day, due_day, billing_mode, due_month_offset, institution, card_no, note, include_in_net, sort_order, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ledgerId, name.slice(0, 30), type, req.body.icon || ACCOUNT_TYPE_MAP[type].icon, req.body.currency || 'CNY',
     initial, initial,
     req.body.credit_limit ? u.parseAmountToCents(req.body.credit_limit) : null,
-    req.body.bill_day ? Number(req.body.bill_day) : null,
-    req.body.due_day ? Number(req.body.due_day) : null,
+    billDay, dueDay, billingMode, Number.isInteger(dueOffset) && dueOffset >= 0 && dueOffset <= 2 ? dueOffset : 1,
     req.body.institution ? String(req.body.institution).slice(0, 40) : null,
     req.body.card_no ? String(req.body.card_no).slice(-4) : null,
     req.body.note ? String(req.body.note).slice(0, 200) : null,
     req.body.include_in_net === undefined ? 1 : (req.body.include_in_net ? 1 : 0),
     Number(req.body.sort_order) || 50, nowStr()
   );
+  if (isCredit && billingMode === 'statement' && billDay && dueDay && (req.body.auto_enable_billing === '1' || req.body.auto_enable_billing === 'true')) {
+    try {
+      require('../lib/finance/cards').configure(ledgerId, info.lastInsertRowid, { bill_day: billDay, due_day: dueDay, due_month_offset: dueOffset, remind_enabled: 1 });
+    } catch (_) { /* 异币种或非法账期组合时不阻断账户创建，用户可在金融中心调整 */ }
+  }
   auth.audit(req, 'account.create', { entity: 'account', entityId: info.lastInsertRowid, ledgerId });
   res.flash('success', `账户「${name}」已创建`);
   res.redirect('/accounts');
@@ -82,21 +122,30 @@ router.post('/accounts/:id', auth.requireLogin, auth.requireLedgerWrite, (req, r
   const id = Number(req.params.id);
   const acc = get('SELECT * FROM accounts WHERE id = ? AND ledger_id = ?', id, ledgerId);
   if (!acc) { res.flash('error', '账户不存在'); return res.redirect('/accounts'); }
-  const initial = req.body.initial_balance !== undefined ? u.parseAmountToCents(req.body.initial_balance) : Number(acc.initial_cents);
-  try { require('../lib/finance/account-guard').update(ledgerId,acc,{...req.body,include_in_net:req.body.include_in_net?1:0}); } catch(e) { res.flash('error',e.message); return res.redirect('/accounts'); }
+  const nextType = ACCOUNT_TYPE_MAP[req.body.type] ? req.body.type : acc.type;
+  const isCredit = isCreditAccountType(nextType);
+  let initial = req.body.initial_balance !== undefined ? u.parseAmountToCents(req.body.initial_balance) : Number(acc.initial_cents);
+  if (isCredit && req.body.initial_debt !== undefined && String(req.body.initial_debt).trim() !== '') {
+    initial = -Math.abs(u.parseAmountToCents(req.body.initial_debt));
+  }
+  try { require('../lib/finance/account-guard').update(ledgerId,acc,{...req.body,initial_cents:initial,include_in_net:req.body.include_in_net?1:0}); } catch(e) { res.flash('error',e.message); return res.redirect('/accounts'); }
+  const billingMode = isCredit ? (req.body.billing_mode === 'revolving' ? 'revolving' : (req.body.billing_mode === 'statement' ? 'statement' : (acc.billing_mode || 'statement'))) : 'statement';
+  const dueOffset = req.body.due_month_offset === undefined ? (acc.due_month_offset ?? 1) : (Number.isInteger(Number(req.body.due_month_offset)) ? Number(req.body.due_month_offset) : 1);
   run(
     `UPDATE accounts SET name=?, type=?, icon=?, currency=?, initial_cents=?, credit_limit=?, bill_day=?, due_day=?,
-      institution=?, note=?, include_in_net=?, sort_order=? WHERE id=?`,
+      billing_mode=?, due_month_offset=?, institution=?, note=?, include_in_net=?, sort_order=? WHERE id=?`,
     String(req.body.name || acc.name).slice(0, 30),
-    ACCOUNT_TYPE_MAP[req.body.type] ? req.body.type : acc.type,
+    nextType,
     req.body.icon || acc.icon,
     req.body.currency || acc.currency,
     initial,
     req.body.credit_limit ? u.parseAmountToCents(req.body.credit_limit) : null,
-    req.body.bill_day === undefined ? acc.bill_day : (req.body.bill_day ? Number(req.body.bill_day) : null),
-    req.body.due_day === undefined ? acc.due_day : (req.body.due_day ? Number(req.body.due_day) : null),
-    req.body.institution ? String(req.body.institution).slice(0, 40) : null,
-    req.body.note ? String(req.body.note).slice(0, 200) : null,
+    billingMode === 'revolving' ? null : (req.body.bill_day === undefined ? acc.bill_day : (req.body.bill_day ? Number(req.body.bill_day) : null)),
+    billingMode === 'revolving' ? null : (req.body.due_day === undefined ? acc.due_day : (req.body.due_day ? Number(req.body.due_day) : null)),
+    billingMode,
+    dueOffset,
+    req.body.institution !== undefined ? (req.body.institution ? String(req.body.institution).slice(0, 40) : null) : acc.institution,
+    req.body.note !== undefined ? (req.body.note ? String(req.body.note).slice(0, 200) : null) : acc.note,
     req.body.include_in_net ? 1 : 0,
     Number(req.body.sort_order) || acc.sort_order,
     id
@@ -177,8 +226,10 @@ router.get('/accounts/:id', auth.requireLogin, (req, res) => {
   };
   const result = txn.listTransactions(ledgerId, f);
   const form = fd.txFormData(ledgerId, req.session.userId);
+  const prof = get('SELECT * FROM credit_profiles WHERE ledger_id = ? AND account_id = ?', ledgerId, Number(acc.id));
+  const creditMeta = require('../lib/finance/cards').creditMetrics(acc, prof);
   res.render('account-detail', {
-    title: `账户 · ${acc.name}`, activeNav: 'accounts', acc, f, result,
+    title: `账户 · ${acc.name}`, activeNav: 'accounts', acc: { ...acc, ...creditMeta, has_credit_profile: !!prof }, f, result,
     groups: txn.groupByDate(result.rows), form,
     typeLabel: ACCOUNT_TYPE_MAP[acc.type]?.label || acc.type,
   });

@@ -386,11 +386,18 @@ router.get('/accounts', (req, res) => {
   ok(res, {
     net: overview.net, assets: overview.assets, liabilities: overview.liabilities,
     currency: overview.currency, unvalued_currencies: overview.unvaluedCurrencies,
+    credit_summary: overview.creditSummary,
     accounts: overview.accounts.map((a) => ({
       id: a.id, name: a.name, type: a.type, type_label: ACCOUNT_TYPE_MAP[a.type]?.label || '其他', icon: a.icon, currency: a.currency,
       transaction_types:require('../lib/account-policy').decorate([a])[0].transaction_types.split(',').filter(Boolean),
       balance_cents: Number(a.balance_cents), initial_cents: Number(a.initial_cents),
       credit_limit: a.credit_limit ? Number(a.credit_limit) : null,
+      used_cents: a.is_credit ? a.used_cents : null,
+      available_cents: a.is_credit ? a.available_cents : null,
+      utilization_pct: a.is_credit ? a.utilization_pct : null,
+      billing_mode: a.is_credit ? a.billing_mode : null,
+      due_month_offset: a.is_credit ? a.due_month_offset : null,
+      next_due_date: a.is_credit ? a.next_due_date : null,
       bill_day: a.bill_day, due_day: a.due_day, is_archived: !!a.is_archived,
     })),
   });
@@ -804,23 +811,36 @@ router.post('/accounts', requireWrite, (req, res) => {
   const body = req.body || {};
   const name = String(body.name || '').trim();
   if (!name) return bad(res, 400, '请填写账户名称');
-  const type = require('../db').ACCOUNT_TYPE_MAP[body.type] ? body.type : 'cash';
-  const initial = body.initial_balance != null ? cents(body.initial_balance) : (body.initial_cents != null ? Math.round(Number(body.initial_cents) || 0) : 0);
+  const dbMod = require('../db');
+  const type = dbMod.ACCOUNT_TYPE_MAP[body.type] ? body.type : 'cash';
+  const isCredit = dbMod.isCreditAccountType(type);
+  const billingMode = isCredit && body.billing_mode === 'revolving' ? 'revolving' : 'statement';
+  let initial = body.initial_balance != null ? cents(body.initial_balance) : (body.initial_cents != null ? Math.round(Number(body.initial_cents) || 0) : 0);
+  if (isCredit && (body.initial_debt != null || body.initial_debt_cents != null)) {
+    const debt = body.initial_debt_cents != null ? Math.round(Number(body.initial_debt_cents) || 0) : cents(body.initial_debt);
+    initial = -Math.abs(debt);
+  }
+  const billDay = isCredit && billingMode === 'statement' && body.bill_day ? Number(body.bill_day) : null;
+  const dueDay = isCredit && billingMode === 'statement' && body.due_day ? Number(body.due_day) : null;
+  const dueOffset = isCredit && body.due_month_offset != null ? Number(body.due_month_offset) : 1;
   const info = run(
     `INSERT INTO accounts (ledger_id, name, type, icon, currency, initial_cents, balance_cents, credit_limit,
-      bill_day, due_day, note, include_in_net, sort_order, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    ledgerId, name.slice(0, 30), type, String(body.icon || require('../db').ACCOUNT_TYPE_MAP[type].icon).slice(0, 8), body.currency || 'CNY',
+      bill_day, due_day, billing_mode, due_month_offset, institution, note, include_in_net, sort_order, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ledgerId, name.slice(0, 30), type, String(body.icon || dbMod.ACCOUNT_TYPE_MAP[type].icon).slice(0, 8), body.currency || 'CNY',
     initial, initial,
-    body.credit_limit ? cents(body.credit_limit) : null,
-    body.bill_day ? Number(body.bill_day) : null,
-    body.due_day ? Number(body.due_day) : null,
+    body.credit_limit ? cents(body.credit_limit) : (body.credit_limit_cents != null ? Math.round(Number(body.credit_limit_cents)) : null),
+    billDay, dueDay, billingMode, Number.isInteger(dueOffset) && dueOffset >= 0 && dueOffset <= 2 ? dueOffset : 1,
+    body.institution ? String(body.institution).slice(0, 40) : null,
     body.note ? String(body.note).slice(0, 200) : null,
     body.include_in_net === false ? 0 : 1,
     Number(body.sort_order) || 50, nowStr()
   );
+  if (isCredit && billingMode === 'statement' && billDay && dueDay && body.auto_enable_billing) {
+    try { require('../lib/finance/cards').configure(ledgerId, info.lastInsertRowid, { bill_day: billDay, due_day: dueDay, due_month_offset: dueOffset, remind_enabled: 1 }); } catch (_) {}
+  }
   auth.audit(req, 'api.account.create', { ledgerId, entity: 'account', entityId: info.lastInsertRowid, detail: name });
-  ok(res, { id: Number(info.lastInsertRowid) });
+  ok(res, { id: Number(info.lastInsertRowid), type, billing_mode: isCredit ? billingMode : null });
 });
 
 function findAccount(req, res) {
@@ -835,17 +855,25 @@ router.post('/accounts/:id', requireWrite, (req, res) => {
   if (!acc) return;
   const body = req.body || {};
   try { require('../lib/finance/account-guard').update(ledgerId,acc,body); } catch(e) { return bad(res,400,e.message); }
+  const dbMod = require('../db');
+  const nextType = dbMod.ACCOUNT_TYPE_MAP[body.type] ? body.type : acc.type;
+  const isCredit = dbMod.isCreditAccountType(nextType);
+  const billingMode = isCredit ? (body.billing_mode === 'revolving' ? 'revolving' : (body.billing_mode === 'statement' ? 'statement' : (acc.billing_mode || 'statement'))) : 'statement';
+  const dueOffset = body.due_month_offset != null ? Number(body.due_month_offset) : (acc.due_month_offset ?? 1);
   run(
     `UPDATE accounts SET name=?, type=?, icon=?, currency=?, initial_cents=?, credit_limit=?, bill_day=?, due_day=?,
-      note=?, include_in_net=? WHERE id=?`,
+      billing_mode=?, due_month_offset=?, institution=?, note=?, include_in_net=? WHERE id=?`,
     String(body.name || acc.name).slice(0, 30),
-    require('../db').ACCOUNT_TYPE_MAP[body.type] ? body.type : acc.type,
+    nextType,
     body.icon ? String(body.icon).slice(0, 8) : acc.icon,
     body.currency || acc.currency,
     body.initial_balance != null ? cents(body.initial_balance) : (body.initial_cents != null ? Math.round(Number(body.initial_cents) || 0) : Number(acc.initial_cents)),
     body.credit_limit != null ? (body.credit_limit === '' || body.credit_limit === null ? null : cents(body.credit_limit)) : acc.credit_limit,
-    body.bill_day != null ? (body.bill_day ? Number(body.bill_day) : null) : acc.bill_day,
-    body.due_day != null ? (body.due_day ? Number(body.due_day) : null) : acc.due_day,
+    billingMode === 'revolving' ? null : (body.bill_day != null ? (body.bill_day ? Number(body.bill_day) : null) : acc.bill_day),
+    billingMode === 'revolving' ? null : (body.due_day != null ? (body.due_day ? Number(body.due_day) : null) : acc.due_day),
+    billingMode,
+    Number.isInteger(dueOffset) && dueOffset >= 0 && dueOffset <= 2 ? dueOffset : 1,
+    body.institution != null ? (body.institution ? String(body.institution).slice(0, 40) : null) : acc.institution,
     body.note != null ? String(body.note).slice(0, 200) : acc.note,
     body.include_in_net != null ? (body.include_in_net ? 1 : 0) : acc.include_in_net,
     acc.id

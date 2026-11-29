@@ -22,7 +22,9 @@
 
 ## 普通记账账户资格
 
-GET /accounts 每个账户含 type/type_label（如credit/信用卡、debit/储蓄卡）及 transaction_types 数组，列出普通记账可用类型；空数组不表示账户失效，只表示应在对应台账操作。普通收支（含订阅、定期消费）排除 loan/receivable/payable，保留 credit 消费和退款；普通 transfer 两端另外排除 credit，投资和其他自有资产账户仍可划转。借钱本金用实际资金账户，不能选择应收/应付账户代替现金流。
+GET /accounts 每个账户含 type/type_label（如 credit/信用卡、credit_line/消费信用（花呗/白条）、debit/储蓄卡）、transaction_types 数组及信用指标（used_cents/available_cents/utilization_pct/billing_mode/next_due_date），顶层另含 credit_summary。普通收支（含订阅、定期消费）排除 loan/receivable/payable，保留 credit 与 credit_line 的消费和退款；普通 transfer 两端另外排除 credit/credit_line，投资和其他自有资产账户仍可划转。借钱本金用实际资金账户，不能选择应收/应付账户代替现金流。
+
+消费信用账户（`credit_line`）支持两种计费模式：`statement`（账单制，如花呗 1 日出账/同月 9 日还 `due_month_offset=0`、京东白条、美团月付、抖音月付）与 `revolving`（随借随还，如微信分付，无固定账单日，可随时通过 `POST /finance/cards/:id/payments` 或 `POST /finance/repayments` 还款并可选记录实际 `interest_cents`/`fee_cents`）。资金流口径将 `credit_line` 还款归为「信用账单还款」，不重复计消费支出。
 
 POST /transactions 及编辑、订阅、定期规则会在服务端检查，不符合时返回400。source 或 channel 请求字段不能获得金融服务权限。实际还款用 POST /finance/repayments；银行导入的已发生放款/还款可保留为待关联来源，再由金融服务确认核销，不新记第二次资金流。
 

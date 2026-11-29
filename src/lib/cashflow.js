@@ -26,11 +26,13 @@ function daily(lid,start,end){return db.all(CTE+` SELECT txn_date AS date,SUM(CA
 function monthly(lid,n=6,month=db.todayStr().slice(0,7)){n=Math.floor(Math.max(1,Math.min(36,Number(n)||6)));if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('月份无效');const first=u.addMonths(month,1-n),rows=db.all(CTE+` SELECT substr(txn_date,1,7) AS month,SUM(CASE WHEN delta>0 THEN delta ELSE 0 END) AS income,SUM(CASE WHEN delta<0 THEN -delta ELSE 0 END) AS expense FROM effects GROUP BY month`,...params(lid,first+'-01',u.monthEnd(month)));return Array.from({length:n},(_,i)=>{const m=u.addMonths(first,i),r=rows.find(x=>x.month===m);return {month:m,income:r?.income||0,expense:r?.expense||0};});}
 const GROUP=`CASE WHEN type='lend' THEN '借出' WHEN type='borrow' THEN '借入' WHEN type='repay_pay' THEN '亲友还款' WHEN type='repay_receive' THEN '收回借款'
  WHEN type IN ('transfer','invest_buy','invest_sell') AND delta<0 AND to_type='credit' THEN '信用卡还款'
+ WHEN type IN ('transfer','invest_buy','invest_sell') AND delta<0 AND to_type='credit_line' THEN '信用账单还款'
  WHEN type IN ('transfer','invest_buy','invest_sell') AND delta<0 AND to_type='loan' THEN '贷款还本'
  WHEN type IN ('transfer','invest_buy','invest_sell') AND delta<0 AND to_type='investment' THEN '投资转入'
  WHEN type IN ('transfer','invest_buy','invest_sell') AND delta>0 AND from_type='investment' THEN '投资转回'
  WHEN type='transfer' AND delta>0 AND from_type='loan' THEN '贷款到账'
  WHEN type='transfer' AND delta>0 AND from_type='credit' THEN '信用卡转出'
+ WHEN type='transfer' AND delta>0 AND from_type='credit_line' THEN '信用账户转出'
  WHEN type='transfer' AND source='advance' THEN '代垫'
  WHEN type='transfer' AND source='advance_collection' THEN '代垫回收'
  WHEN type IN ('transfer','invest_buy','invest_sell') THEN CASE WHEN delta>0 THEN '其他转入' ELSE '其他转出' END

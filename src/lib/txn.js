@@ -111,6 +111,7 @@ function buildWhere(ledgerId, f = {}) {
   if (f.memberId) { where.push('t.user_id = ?'); params.push(f.memberId); }
   if (f.owner) { where.push('t.owner_label = ?'); params.push(String(f.owner).replace(/[\s\u3000]+/g, '')); }
   if (f.source) { where.push('t.source = ?'); params.push(f.source); }
+  if (f.hasRefund) where.push('EXISTS (SELECT 1 FROM transactions rf WHERE rf.ledger_id = t.ledger_id AND rf.refund_of_id = t.id AND rf.deleted_at IS NULL)');
   if (f.advanceRelated) where.push(`(EXISTS (SELECT 1 FROM advance_txns related
     JOIN advances parent ON parent.id=related.advance_id AND parent.ledger_id=t.ledger_id
     WHERE related.transaction_id=t.id AND related.role<>'original' AND parent.deleted_at IS NULL)
@@ -681,21 +682,61 @@ function dailyBreakdown(ledgerId, start, end) {
 
 /** 账户概览 */
 function accountOverview(ledgerId) {
-  const accounts = all('SELECT * FROM accounts WHERE ledger_id = ? AND is_archived = 0 ORDER BY sort_order, id', ledgerId);
+  const rawAccounts = all('SELECT * FROM accounts WHERE ledger_id = ? AND is_archived = 0 ORDER BY sort_order, id', ledgerId);
   const fx = require('./fx');
+  const cards = require('./finance/cards');
   const currency = get('SELECT currency FROM ledgers WHERE id=?', ledgerId)?.currency || 'CNY';
   const rates = fx.quotes();
+  const profileMap = new Map(all('SELECT * FROM credit_profiles WHERE ledger_id = ?', ledgerId).map((p) => [Number(p.account_id), p]));
   const missing = new Set();
   let assets = 0, liabilities = 0, net = 0;
-  for (const a of accounts) {
+  let creditLimitBase = 0, creditUsedBase = 0, creditAvailableBase = 0, creditLineCount = 0, creditCardCount = 0;
+  let nextDue = null;
+  const accounts = rawAccounts.map((a) => {
+    const prof = profileMap.get(Number(a.id)) || null;
+    const cm = cards.creditMetrics(a, prof);
     const q = fx.quote(a.currency, currency, rates);
-    if (!q) { if (a.balance_cents) missing.add(a.currency); continue; }
-    const b = Math.round(Number(a.balance_cents) * q.rate);
-    if (b > 0) assets += b;
-    else liabilities += -b;
-    if (a.include_in_net) net += b;
-  }
-  return { accounts, assets, liabilities, net, currency, unvaluedCurrencies: [...missing] };
+    if (!q) {
+      if (a.balance_cents) missing.add(a.currency);
+    } else {
+      const b = Math.round(Number(a.balance_cents) * q.rate);
+      if (b > 0) assets += b;
+      else liabilities += -b;
+      if (a.include_in_net) net += b;
+      if (cm.is_credit) {
+        if (a.type === 'credit_line') creditLineCount++;
+        else creditCardCount++;
+        creditUsedBase += Math.round(cm.used_cents * q.rate);
+        if (cm.credit_limit != null) {
+          creditLimitBase += Math.round(cm.credit_limit * q.rate);
+          creditAvailableBase += Math.round(cm.available_cents * q.rate);
+        }
+        if (cm.next_due_date && (!nextDue || cm.next_due_date < nextDue.due_date)) {
+          nextDue = {
+            account_id: Number(a.id),
+            name: a.name,
+            type: a.type,
+            due_date: cm.next_due_date,
+            days_until_due: cm.days_until_due,
+            used_cents: cm.used_cents,
+            currency: a.currency,
+          };
+        }
+      }
+    }
+    return { ...a, ...cm, has_credit_profile: !!prof };
+  });
+  const creditSummary = {
+    limit_cents: creditLimitBase,
+    used_cents: creditUsedBase,
+    available_cents: creditAvailableBase,
+    utilization_pct: creditLimitBase > 0 ? Math.min(100, Math.round((creditUsedBase / creditLimitBase) * 1000) / 10) : null,
+    credit_line_count: creditLineCount,
+    credit_card_count: creditCardCount,
+    total_count: creditLineCount + creditCardCount,
+    next_due: nextDue,
+  };
+  return { accounts, assets, liabilities, net, currency, unvaluedCurrencies: [...missing], creditSummary };
 }
 
 /** 用相同的净资产账户范围和当前参考汇率估算各月末余额。 */

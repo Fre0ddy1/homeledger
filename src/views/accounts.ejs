@@ -1,159 +1,407 @@
-<div class="notice info mb16">贷款计划、账单核对与还款核销请进入 <a href="/finance">贷款与信用卡</a>；亲友借钱请进入 <a href="/debts">借钱台账</a>。</div>
-<div class="grid grid-3 mb16">
-  <div class="stat">
-    <div class="label">净资产</div>
-    <div class="value amount <%= overview.net >= 0 ? '' : 'expense' %>"><%= helpers.money(overview.net, overview.currency) %></div>
-    <div class="delta">按所选账户计算</div>
+<%
+  const cs = overview.creditSummary || { limit_cents: 0, used_cents: 0, available_cents: 0, utilization_pct: null, credit_line_count: 0, credit_card_count: 0, total_count: 0, next_due: null };
+  const totalAbs = Math.max(1, Number(overview.assets || 0) + Number(overview.liabilities || 0));
+  const assetPct = Math.round((Number(overview.assets || 0) / totalAbs) * 1000) / 10;
+  const liabPct = Math.max(0, Math.round((100 - assetPct) * 10) / 10);
+  const debtRatio = Number(overview.assets || 0) > 0 ? Math.round((Number(overview.liabilities || 0) / Number(overview.assets || 0)) * 1000) / 10 : 0;
+  const brandClass = function(a) {
+    const n = String(a.name || '') + String(a.institution || '');
+    if (/花呗/.test(n)) return 'brand-huabei';
+    if (/白条/.test(n)) return 'brand-baitiao';
+    if (/分付/.test(n)) return 'brand-fenfu';
+    if (/美团月付/.test(n)) return 'brand-meituan';
+    if (/抖音月付/.test(n)) return 'brand-douyin';
+    if (a.type === 'credit') return 'brand-credit';
+    return 'brand-liquid';
+  };
+  const squircleChar = function(a) {
+    const n = String(a.name || '');
+    if (/花呗/.test(n)) return '花';
+    if (/白条/.test(n)) return '白';
+    if (/分付/.test(n)) return '分';
+    if (/美团月付/.test(n)) return '美';
+    if (/抖音月付/.test(n)) return '抖';
+    return a.icon || '💳';
+  };
+  const firstAcc = ACCOUNT_TYPES.map(function(tp){ return groups[tp.key] && groups[tp.key][0]; }).find(Boolean) || accounts[0] || null;
+  const liquidCount = (groups.cash?.length || 0) + (groups.debit?.length || 0) + (groups.virtual?.length || 0) + (groups.prepaid?.length || 0);
+  const otherCount = (groups.investment?.length || 0) + (groups.receivable?.length || 0) + (groups.payable?.length || 0) + (groups.loan?.length || 0) + (groups.other?.length || 0);
+%>
+
+<!-- Apple v4 Editorial Wealth & Credit Cockpit -->
+<section class="card acc-hero-v4">
+  <div>
+    <div class="muted small">家庭净资产（<%= overview.currency %>）</div>
+    <div class="hero-net amount <%= overview.net >= 0 ? '' : 'expense' %>"><%= helpers.money(overview.net, overview.currency) %></div>
+    <div class="hero-ratio" aria-hidden="true">
+      <div class="hero-ratio-assets" style="width:<%= assetPct %>%"></div>
+      <div class="hero-ratio-liab" style="width:<%= liabPct %>%"></div>
+    </div>
+    <div class="row wrap small" style="gap:14px">
+      <span class="muted">总资产 <b class="amount" style="color:var(--text)"><%= helpers.money(overview.assets, overview.currency) %></b></span>
+      <span class="muted">总负债 <b class="amount expense"><%= helpers.money(overview.liabilities, overview.currency) %></b></span>
+      <% if (overview.assets > 0) { %><span class="<%= debtRatio <= 30 ? 'income' : 'expense' %> bold">负债率 <%= debtRatio %>%</span><% } %>
+    </div>
   </div>
-  <div class="stat">
-    <div class="label">总资产</div>
-    <div class="value amount"><%= helpers.money(overview.assets, overview.currency) %></div>
-    <div class="delta">现金、储蓄、虚拟、投资等</div>
+
+  <div class="hero-col-sep">
+    <div class="hero-credit-grid">
+      <div>
+        <div class="muted tiny">消费信用 + 信用卡待还</div>
+        <div class="hero-kpi-val amount <%= cs.used_cents > 0 ? 'expense' : '' %>"><%= helpers.money(cs.used_cents, overview.currency) %></div>
+        <div class="tiny muted">消费信用 <%= cs.credit_line_count %> · 信用卡 <%= cs.credit_card_count %></div>
+      </div>
+      <div>
+        <div class="muted tiny">可用信用额度</div>
+        <div class="hero-kpi-val amount"><%= cs.limit_cents > 0 ? helpers.money(cs.available_cents, overview.currency) : '—' %></div>
+        <div class="tiny muted"><%= cs.limit_cents > 0 ? ('总授信 ' + helpers.money(cs.limit_cents, overview.currency) + ' · 已用 ' + cs.utilization_pct + '%') : '在信用账户中填写额度' %></div>
+      </div>
+    </div>
   </div>
-  <div class="stat">
-    <div class="label">总负债</div>
-    <div class="value amount expense"><%= helpers.money(overview.liabilities, overview.currency) %></div>
-    <div class="delta">信用卡、贷款、应付款</div>
+
+  <div class="hero-col-sep">
+    <% if (cs.next_due) { %>
+      <div class="muted tiny">最近到期还款日</div>
+      <div class="bold mt8" style="font-size:15px"><%= cs.next_due.name %> · <%= cs.next_due.due_date.slice(5) %></div>
+      <div class="tiny muted mt8"><%= cs.next_due.days_until_due === 0 ? '今天到期' : (cs.next_due.days_until_due + ' 天后') %> · 待还 <b class="amount expense"><%= helpers.money(cs.next_due.used_cents, cs.next_due.currency) %></b></div>
+      <div class="mt12"><a class="btn btn-sm btn-dark" href="/finance/cards/<%= cs.next_due.account_id %>">去还款</a></div>
+    <% } else { %>
+      <div class="muted tiny">信用账单与还款</div>
+      <div class="small muted mt8">支持花呗、京东白条、美团月付、抖音月付、微信分付及银行信用卡。</div>
+      <div class="mt12"><a class="btn btn-sm" href="/finance">进入信用中心</a></div>
+    <% } %>
   </div>
-</div>
+</section>
+
 <% if(overview.accounts.some(a=>a.currency!==overview.currency)){ %><p class="help mb16">外币余额按参考汇率折算为 <%= overview.currency %>。<%= overview.unvaluedCurrencies.length ? '缺少参考汇率：'+overview.unvaluedCurrencies.join('、') : '' %></p><% } %>
 
-<div class="row between mb12">
-  <div class="muted small">共 <%= accounts.length %> 个在用账户<%= archived.length ? '，' + archived.length + ' 个已停用' : '' %></div>
-  <% if(canWrite(ledger.role)){ %><a class="btn btn-primary btn-sm" href="#new-account">＋ 添加账户</a><% } %>
-</div>
-
-<nav class="row wrap mb16 account-group-totals" aria-label="账户类型"><% ACCOUNT_TYPES.forEach(function(tp){if(groups[tp.key]?.length){ %><a class="btn btn-sm" href="#account-type-<%= tp.key %>"><%= tp.icon %> <%= tp.label %> · <%= groups[tp.key].length %></a><% }}); %></nav>
-<div class="account-groups">
-<% ACCOUNT_TYPES.forEach(function(tp){if(groups[tp.key]?.length){
-  const balances = {};
-  groups[tp.key].forEach(function(a){balances[a.currency] = (balances[a.currency] || 0) + Number(a.balance_cents);});
-%>
-  <section class="account-type-group" id="account-type-<%= tp.key %>" aria-labelledby="account-type-title-<%= tp.key %>">
-    <div class="account-type-head">
-      <h2 id="account-type-title-<%= tp.key %>"><%= tp.icon %> <%= tp.label %> <span class="muted small"><%= groups[tp.key].length %> 个</span></h2>
-      <div class="account-type-balances small muted">余额合计<% Object.keys(balances).forEach(function(currency){ %><span class="amount"><%= helpers.money(balances[currency], currency) %> <%= currency %></span><% }); %></div>
-    </div>
-    <div class="account-cards">
-<% groups[tp.key].forEach(function(a){ %>
-          <div class="card account-entry">
-            <div class="account-entry-head">
-              <a href="/accounts/<%= a.id %>" style="min-width:0">
-                <div class="bold"><%= a.icon %> <%= a.name %></div>
-                <div class="tiny muted">
-                  <%= a.currency %>
-                  <% if (a.card_no) { %> · 尾号 <%= a.card_no %><% } %>
-                  <% if (a.bill_day) { %> · 账单日 <%= a.bill_day %> 号<% } %>
-                  <% if (a.due_day) { %> · 还款日 <%= a.due_day %> 号<% } %>
-                </div>
-              </a>
-              <div class="right">
-                <div class="amount <%= Number(a.balance_cents) < 0 ? 'expense' : (a.isLiability ? 'expense' : '') %>"><%= helpers.money(a.balance_cents, a.currency) %></div>
-                <div class="tiny muted">近30天（<%= overview.currency %>） −<%= helpers.fmtAmount(a.flow.out) %> / +<%= helpers.fmtAmount(a.flow.inflow) %></div>
-              </div>
-            </div>
-            <div class="entry-actions"><a class="btn btn-sm" href="/accounts/<%= a.id %>">明细</a><% if(a.finance_url){ %><a class="btn btn-sm" href="<%= a.finance_url %>"><%= a.managed_advance?'代垫与回收':a.type==='credit'?'账单与还款':'贷款管理' %></a><% } %>
-            <% if(canWrite(ledger.role)){ %><button type="button" class="btn btn-sm acc-edit" data-id="<%= a.id %>">编辑</button><% if(!a.finance_url){ %><button type="button" class="btn btn-sm acc-adjust" data-id="<%= a.id %>" data-balance="<%= (a.balance_cents/100).toFixed(2) %>">余额调整</button>
-              <form method="post" action="/accounts/<%= a.id %>/archive"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm">停用</button></form><form method="post" action="/accounts/<%= a.id %>/delete" data-confirm="确定删除账户「<%= a.name %>」？"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm btn-danger">删除</button></form><% } %><% } %></div>
-            <% if(canWrite(ledger.role)){ %>
-            <div class="acc-edit-form account-editor hidden mt12" data-id="<%= a.id %>">
-              <form method="post" action="/accounts/<%= a.id %>">
-                <input type="hidden" name="_csrf" value="<%= csrf %>">
-                <div class="account-fields">
-                  <div class="field" style="flex:2;min-width:130px"><label>名称</label><input type="text" name="name" value="<%= a.name %>"></div>
-                  <div class="field" style="flex:1;min-width:100px"><label>图标</label><input type="text" name="icon" value="<%= a.icon %>"></div>
-                  <div class="field" style="flex:1;min-width:120px"><label>类型</label><select name="type" <%= a.finance_url?'disabled':'' %>>
-                    <% ACCOUNT_TYPES.forEach(function(t2){ %><option value="<%= t2.key %>" <%= a.type === t2.key ? 'selected' : '' %>><%= t2.label %></option><% }); %>
-                  </select></div>
-                  <div class="field" style="flex:1;min-width:110px"><label>初始余额</label><input type="text" name="initial_balance" inputmode="decimal" value="<%= (a.initial_cents/100).toFixed(2) %>" <%= a.finance_url?'readonly':'' %>></div>
-                  <div class="field" style="flex:1;min-width:110px"><label>额度</label><input type="text" name="credit_limit" inputmode="decimal" value="<%= a.credit_limit ? (a.credit_limit/100).toFixed(2) : '' %>"></div>
-                  <div class="field" style="flex:1;min-width:90px"><label>账单日</label><input type="number" name="bill_day" min="1" max="31" value="<%= a.bill_day || '' %>" <%= a.finance_url?'readonly':'' %>></div>
-                  <div class="field" style="flex:1;min-width:90px"><label>还款日</label><input type="number" name="due_day" min="1" max="31" value="<%= a.due_day || '' %>" <%= a.finance_url?'readonly':'' %>></div>
-                </div>
-                <div class="row">
-                  <label class="check"><input type="checkbox" name="include_in_net" value="1" <%= a.include_in_net ? 'checked' : '' %> <%= a.managed_advance?'disabled':'' %>> 计入净资产<% if(a.managed_advance){ %><input type="hidden" name="include_in_net" value="1"><% } %></label>
-                  <span class="spacer"></span>
-                  <button class="btn btn-sm btn-primary" type="submit">保存</button>
-                </div>
-              </form>
-            </div>
-
-            <div class="acc-adjust-form account-editor hidden mt12" data-id="<%= a.id %>">
-              <form method="post" action="/accounts/<%= a.id %>/adjust">
-                <input type="hidden" name="_csrf" value="<%= csrf %>">
-                <p class="small muted mb8">把这个账户的账面余额对齐到实际金额，差额会记为一笔「余额调整」，不影响收支统计。</p>
-                <div class="account-fields">
-                  <div class="field" style="flex:1;min-width:120px"><label>实际余额</label><input type="text" name="actual_balance" inputmode="decimal" value="<%= (a.balance_cents/100).toFixed(2) %>"></div>
-                  <div class="field" style="flex:1;min-width:120px"><label>日期</label><input type="date" name="adjust_date" value="<%= today || '' %>"></div>
-                  <div class="field" style="flex:2;min-width:140px"><label>说明</label><input type="text" name="note" placeholder="例如：对账差异"></div>
-                </div>
-                <button class="btn btn-sm btn-primary" type="submit">确认调整</button>
-              </form>
-            </div>
-            <% } %>
-          </div>
-<% }); %>
-    </div>
-  </section>
-<% }}); %>
-</div>
-
-<% if (!accounts.length) { %>
-  <div class="card"><div class="empty"><span class="big">💳</span>还没有账户<div class="small mt8">添加现金、银行卡、支付宝、微信钱包等账户后即可开始记账</div></div></div>
-<% } %>
-
-<% if (archived.length&&canWrite(ledger.role)) { %>
-  <div class="card account-archive">
-    <div class="card-head"><h2>已停用账户</h2><span class="muted small">历史记录仍完整保留</span></div>
-    <div class="row wrap" style="gap:8px">
-      <% archived.forEach(function(a){ %>
-        <span class="chip"><%= a.icon %> <%= a.name %>
-          <form method="post" action="/accounts/<%= a.id %>/archive" style="display:inline">
-            <input type="hidden" name="_csrf" value="<%= csrf %>">
-            <button class="btn btn-sm btn-ghost">恢复</button>
-          </form>
-        </span>
-      <% }); %>
-    </div>
+<!-- Floating Colorless Liquid Glass Filter + Search + View Switcher -->
+<div class="acc-toolbar-v4">
+  <div class="acc-island-pills v4-glass-island" role="tablist" aria-label="账户分组筛选">
+    <button type="button" class="acc-filter-btn active" data-acc-filter="all">全部 <%= accounts.length %></button>
+    <% if (groups.credit_line?.length) { %><button type="button" class="acc-filter-btn" data-acc-filter="credit_line">消费信用 <%= groups.credit_line.length %></button><% } %>
+    <% if (groups.credit?.length) { %><button type="button" class="acc-filter-btn" data-acc-filter="credit">信用卡 <%= groups.credit.length %></button><% } %>
+    <% if (liquidCount) { %><button type="button" class="acc-filter-btn" data-acc-filter="liquid">流动资金 <%= liquidCount %></button><% } %>
+    <% if (otherCount) { %><button type="button" class="acc-filter-btn" data-acc-filter="other">投资与负债 <%= otherCount %></button><% } %>
   </div>
-<% } %>
 
-<% if(canWrite(ledger.role)){ %><div class="card" id="new-account">
-  <div class="card-head"><h2>添加账户</h2></div>
-  <form method="post" action="/accounts">
-    <input type="hidden" name="_csrf" value="<%= csrf %>">
-    <div class="account-fields">
-      <div class="field" style="flex:2;min-width:150px">
-        <label>账户名称</label>
-        <input type="text" name="name" placeholder="例如：招商银行储蓄卡" required>
-      </div>
-      <div class="field" style="flex:2;min-width:150px">
-        <label>账户类型</label>
-        <select name="type" id="new-acc-type">
-          <% ACCOUNT_TYPES.forEach(function(t){ %><option value="<%= t.key %>"><%= t.icon %> <%= t.label %></option><% }); %>
-        </select>
-      </div>
-      <div class="field" style="flex:1;min-width:90px"><label>图标</label><input type="text" name="icon" value="💵"></div>
-      <div class="field" style="flex:1;min-width:120px"><label>初始余额</label><input type="text" name="initial_balance" inputmode="decimal" placeholder="0.00"></div>
-      <div class="field" style="flex:1;min-width:120px"><label>币种</label><select name="currency">
-        <% ['CNY','USD','EUR','HKD','JPY','GBP','SGD'].forEach(function(c){ %><option value="<%= c %>" <%= c === baseCurrency ? 'selected' : '' %>><%= c %></option><% }); %>
-      </select></div>
+  <div class="row wrap" style="gap:8px">
+    <label class="acc-search-pill v4-glass-island">
+      <svg class="icon sm muted"><use href="#i-search"></use></svg>
+      <input type="search" id="accSearchInput" placeholder="搜索账户、机构或尾号" aria-label="搜索账户">
+    </label>
+    <div class="acc-island-pills v4-glass-island" aria-label="视图切换">
+      <button type="button" class="acc-filter-btn active" id="accViewList">列表</button>
+      <button type="button" class="acc-filter-btn" id="accViewCards">卡面</button>
     </div>
-    <div class="account-fields account-credit-fields">
-      <div class="field" style="flex:1;min-width:130px"><label>额度（信用卡）</label><input type="text" name="credit_limit" inputmode="decimal"></div>
-      <div class="field" style="flex:1;min-width:100px"><label>账单日</label><input type="number" name="bill_day" min="1" max="31"></div>
-      <div class="field" style="flex:1;min-width:100px"><label>还款日</label><input type="number" name="due_day" min="1" max="31"></div>
-      <div class="field" style="flex:2;min-width:150px"><label>备注</label><input type="text" name="note"></div>
-    </div>
-    <div class="row">
-      <label class="check"><input type="checkbox" name="include_in_net" value="1" checked> 计入净资产</label>
-      <span class="spacer"></span>
-      <button class="btn btn-primary" type="submit">创建账户</button>
-    </div>
-  </form>
+    <% if(canWrite(ledger.role)){ %><a class="btn btn-primary btn-sm" href="#new-account">＋ 添加账户</a><% } %>
+  </div>
 </div>
 
-<% } %>
+<div class="accounts-workspace">
+  <div class="accounts-main">
+    <div class="account-groups acc-list-mode" id="accountGroupsRoot">
+    <% ACCOUNT_TYPES.forEach(function(tp){if(groups[tp.key]?.length){
+      const balances = {};
+      groups[tp.key].forEach(function(a){balances[a.currency] = (balances[a.currency] || 0) + Number(a.balance_cents);});
+      const filterBucket = tp.key === 'credit_line' ? 'credit_line' : tp.key === 'credit' ? 'credit' : ['cash','debit','virtual','prepaid'].includes(tp.key) ? 'liquid' : 'other';
+    %>
+      <section class="account-type-group" id="account-type-<%= tp.key %>" data-filter-bucket="<%= filterBucket %>" aria-labelledby="account-type-title-<%= tp.key %>">
+        <div class="account-type-head">
+          <h2 id="account-type-title-<%= tp.key %>"><%= tp.label %> <span class="muted small"><%= groups[tp.key].length %> 个</span></h2>
+          <div class="account-type-balances small muted">余额合计<% Object.keys(balances).forEach(function(currency){ %><span class="amount"><%= helpers.money(balances[currency], currency) %> <%= currency %></span><% }); %></div>
+        </div>
+        <div class="account-cards">
+    <% groups[tp.key].forEach(function(a){
+      const bCls = brandClass(a);
+      const isFirst = firstAcc && Number(firstAcc.id) === Number(a.id);
+      const utilCls = a.utilization_pct != null ? (a.utilization_pct >= 80 ? 'danger' : a.utilization_pct >= 50 ? 'warn' : '') : '';
+      const cycleText = a.is_credit
+        ? (a.billing_mode === 'revolving'
+            ? '随借随还 · 无固定账单日'
+            : ((a.bill_day ? a.bill_day + '日出账' : '待设账单日') + (a.due_day ? ' · ' + (a.due_month_offset === 0 ? '同月' : '次月') + a.due_day + '日还' : '')))
+        : (a.institution || '');
+    %>
+              <div class="card account-entry <%= isFirst ? 'is-selected' : '' %>" data-acc-id="<%= a.id %>" data-acc-search="<%= (a.name + ' ' + (a.institution || '') + ' ' + (a.card_no || '') + ' ' + a.typeLabel).toLowerCase() %>">
+                <div class="account-entry-head">
+                  <div class="acc-row-top">
+                    <div class="acc-squircle <%= bCls %>" aria-hidden="true"><%= squircleChar(a) %></div>
+                    <div style="min-width:0;flex:1">
+                      <a href="/accounts/<%= a.id %>" class="acc-select-link" data-acc-select="<%= a.id %>" style="color:inherit;display:block">
+                        <div class="row wrap" style="gap:6px">
+                          <span class="bold"><%= a.name %></span>
+                          <% if (a.is_credit) { %><span class="chip <%= a.billing_mode === 'revolving' ? 'income' : '' %>"><%= a.billing_mode === 'revolving' ? '随借随还' : '账单制' %></span><% } %>
+                        </div>
+                        <div class="tiny muted">
+                          <%= a.currency %>
+                          <% if (a.card_no) { %> · 尾号 <%= a.card_no %><% } %>
+                          <% if (cycleText) { %> · <%= cycleText %><% } %>
+                          <% if (a.is_credit && a.days_until_due !== null && a.used_cents > 0) { %> · <%= a.days_until_due === 0 ? '今天到期' : (a.days_until_due + '天后到期') %><% } %>
+                        </div>
+                      </a>
+                    </div>
+                  </div>
+                  <% if (a.is_credit && a.credit_limit) { %>
+                    <div class="acc-credit-bar-wrap">
+                      <div class="acc-credit-track"><div class="acc-credit-fill <%= utilCls %>" style="width:<%= Math.max(a.utilization_pct || 0, a.used_cents > 0 ? 3 : 0) %>%"></div></div>
+                      <div class="tiny muted acc-credit-meta">
+                        <span class="nowrap">可用 <b style="font-variant-numeric:tabular-nums"><%= helpers.money(a.available_cents, a.currency) %></b></span>
+                        <span class="nowrap acc-credit-cap">额度 <%= helpers.money(a.credit_limit, a.currency) %> · <%= a.utilization_pct %>%</span>
+                      </div>
+                    </div>
+                  <% } %>
+                  <div class="right">
+                    <div class="amount <%= Number(a.balance_cents) < 0 ? 'expense' : (a.isLiability && Number(a.balance_cents) === 0 ? '' : '') %>"><%= helpers.money(a.balance_cents, a.currency) %></div>
+                    <div class="tiny muted">
+                      <% if (a.is_credit) { %>
+                        <%= a.used_cents > 0 ? ('当前待还 ' + helpers.money(a.used_cents, a.currency)) : (a.overpaid_cents > 0 ? ('溢缴款 +' + helpers.money(a.overpaid_cents, a.currency)) : '已还清') %>
+                      <% } else { %>
+                        近30天（<%= overview.currency %>） −<%= helpers.fmtAmount(a.flow.out) %> / +<%= helpers.fmtAmount(a.flow.inflow) %>
+                      <% } %>
+                    </div>
+                  </div>
+                  <span class="acc-chevron" aria-hidden="true">›</span>
+                </div>
+                <div class="entry-actions">
+                  <a class="btn btn-sm" href="/accounts/<%= a.id %>">明细</a>
+                  <% if(a.finance_url){ %>
+                    <a class="btn btn-sm <%= a.is_credit ? 'btn-dark' : '' %>" href="<%= a.finance_url %>"><%= a.managed_advance ? '代垫与回收' : a.is_credit ? (a.billing_mode === 'revolving' ? '随时还款' : '账单与还款') : '贷款管理' %></a>
+                  <% } else if (a.is_credit) { %>
+                    <a class="btn btn-sm btn-dark" href="/finance">启用账单</a>
+                  <% } %>
+                  <% if(canWrite(ledger.role)){ %>
+                    <button type="button" class="btn btn-sm acc-edit" data-id="<%= a.id %>">编辑</button>
+                    <% if(!a.finance_bound){ %>
+                      <% if(!a.is_credit){ %><button type="button" class="btn btn-sm acc-adjust" data-id="<%= a.id %>" data-balance="<%= (a.balance_cents/100).toFixed(2) %>">余额调整</button><% } %>
+                      <form method="post" action="/accounts/<%= a.id %>/archive"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm">停用</button></form>
+                      <form method="post" action="/accounts/<%= a.id %>/delete" data-confirm="确定删除账户「<%= a.name %>」？"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm btn-danger">删除</button></form>
+                    <% } %>
+                  <% } %>
+                </div>
+                <% if(canWrite(ledger.role)){ %>
+                <div class="acc-edit-form account-editor hidden mt12" data-id="<%= a.id %>">
+                  <form method="post" action="/accounts/<%= a.id %>">
+                    <input type="hidden" name="_csrf" value="<%= csrf %>">
+                    <div class="account-fields">
+                      <div class="field" style="flex:2;min-width:130px"><label>名称</label><input type="text" name="name" value="<%= a.name %>"></div>
+                      <div class="field" style="flex:1;min-width:100px"><label>图标</label><input type="text" name="icon" value="<%= a.icon %>"></div>
+                      <div class="field" style="flex:1;min-width:130px"><label>类型</label><select name="type" <%= a.finance_bound?'disabled':'' %>>
+                        <% ACCOUNT_TYPES.forEach(function(t2){ %><option value="<%= t2.key %>" <%= a.type === t2.key ? 'selected' : '' %>><%= t2.label %></option><% }); %>
+                      </select></div>
+                      <div class="field" style="flex:1;min-width:120px"><label>发卡行 / 平台</label><input type="text" name="institution" value="<%= a.institution || '' %>" placeholder="如：蚂蚁消费金融"></div>
+                      <div class="field" style="flex:1;min-width:110px"><label>初始余额（负债填负）</label><input type="text" name="initial_balance" inputmode="decimal" value="<%= (a.initial_cents/100).toFixed(2) %>" <%= a.finance_bound?'readonly':'' %>></div>
+                      <div class="field" style="flex:1;min-width:110px"><label>授信额度</label><input type="text" name="credit_limit" inputmode="decimal" value="<%= a.credit_limit ? (a.credit_limit/100).toFixed(2) : '' %>"></div>
+                      <div class="field" style="flex:1;min-width:120px"><label>计费模式</label><select name="billing_mode" <%= a.finance_bound?'disabled':'' %>>
+                        <option value="statement" <%= a.billing_mode !== 'revolving' ? 'selected' : '' %>>账单制（固定出账/还款日）</option>
+                        <option value="revolving" <%= a.billing_mode === 'revolving' ? 'selected' : '' %>>随借随还（如微信分付）</option>
+                      </select></div>
+                      <div class="field" style="flex:1;min-width:90px"><label>账单日</label><input type="number" name="bill_day" min="1" max="31" value="<%= a.bill_day || '' %>" <%= a.finance_bound?'readonly':'' %>></div>
+                      <div class="field" style="flex:1;min-width:90px"><label>还款日</label><input type="number" name="due_day" min="1" max="31" value="<%= a.due_day || '' %>" <%= a.finance_bound?'readonly':'' %>></div>
+                      <div class="field" style="flex:1;min-width:110px"><label>还款月份</label><select name="due_month_offset" <%= a.finance_bound?'disabled':'' %>>
+                        <option value="0" <%= Number(a.due_month_offset) === 0 ? 'selected' : '' %>>同月还款</option>
+                        <option value="1" <%= Number(a.due_month_offset ?? 1) === 1 ? 'selected' : '' %>>次月还款</option>
+                      </select></div>
+                    </div>
+                    <div class="row">
+                      <label class="check"><input type="checkbox" name="include_in_net" value="1" <%= a.include_in_net ? 'checked' : '' %> <%= a.managed_advance?'disabled':'' %>> 计入净资产<% if(a.managed_advance){ %><input type="hidden" name="include_in_net" value="1"><% } %></label>
+                      <span class="spacer"></span>
+                      <button class="btn btn-sm btn-primary" type="submit">保存</button>
+                    </div>
+                  </form>
+                </div>
+
+                <% if(!a.finance_bound && !a.is_credit){ %>
+                <div class="acc-adjust-form account-editor hidden mt12" data-id="<%= a.id %>">
+                  <form method="post" action="/accounts/<%= a.id %>/adjust">
+                    <input type="hidden" name="_csrf" value="<%= csrf %>">
+                    <p class="small muted mb8">把这个账户的账面余额对齐到实际金额，差额会记为一笔「余额调整」，不影响收支统计。</p>
+                    <div class="account-fields">
+                      <div class="field" style="flex:1;min-width:120px"><label>实际余额</label><input type="text" name="actual_balance" inputmode="decimal" value="<%= (a.balance_cents/100).toFixed(2) %>"></div>
+                      <div class="field" style="flex:1;min-width:120px"><label>日期</label><input type="date" name="adjust_date" value="<%= today || '' %>"></div>
+                      <div class="field" style="flex:2;min-width:140px"><label>说明</label><input type="text" name="note" placeholder="例如：对账差异"></div>
+                    </div>
+                    <button class="btn btn-sm btn-primary" type="submit">确认调整</button>
+                  </form>
+                </div>
+                <% } %>
+                <% } %>
+              </div>
+    <% }); %>
+        </div>
+      </section>
+    <% }}); %>
+    </div>
+
+    <% if (!accounts.length) { %>
+      <div class="card"><div class="empty"><span class="big">💳</span>还没有账户<div class="small mt8">添加储蓄卡、支付宝、微信、花呗、白条或信用卡后即可开始记账</div></div></div>
+    <% } %>
+
+    <% if(canWrite(ledger.role)){ %>
+    <div class="card" id="new-account">
+      <div class="card-head">
+        <h2>添加账户</h2>
+        <span class="muted small">一键套用花呗 / 白条 / 月付 / 分付模板，自动按负债计入净资产</span>
+      </div>
+
+      <div class="v4-preset-grid" aria-label="消费信用快捷模板">
+        <% (creditPresets || []).forEach(function(p){ %>
+          <button type="button" class="v4-preset-btn" data-preset='<%- JSON.stringify(p) %>'>
+            <strong><%= p.name %></strong>
+            <span><%= p.hint %></span>
+          </button>
+        <% }); %>
+      </div>
+
+      <form method="post" action="/accounts" id="new-account-form">
+        <input type="hidden" name="_csrf" value="<%= csrf %>">
+        <div class="account-fields">
+          <div class="field" style="flex:2;min-width:150px">
+            <label>账户名称</label>
+            <input type="text" name="name" id="new-acc-name" placeholder="例如：支付宝花呗 / 招商银行储蓄卡" required>
+          </div>
+          <div class="field" style="flex:2;min-width:150px">
+            <label>账户类型</label>
+            <select name="type" id="new-acc-type">
+              <% ACCOUNT_TYPES.forEach(function(t){ %><option value="<%= t.key %>"><%= t.icon %> <%= t.label %></option><% }); %>
+            </select>
+          </div>
+          <div class="field" style="flex:1;min-width:80px"><label>图标</label><input type="text" name="icon" id="new-acc-icon" value="💵"></div>
+          <div class="field" style="flex:1;min-width:120px" id="new-acc-initial-wrap"><label>初始余额</label><input type="text" name="initial_balance" id="new-acc-initial" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field hidden" style="flex:1;min-width:140px" id="new-acc-debt-wrap"><label style="color:var(--expense)">当前待还欠款（填正数）</label><input type="text" name="initial_debt" id="new-acc-debt" inputmode="decimal" placeholder="0.00"></div>
+          <div class="field" style="flex:1;min-width:110px"><label>币种</label><select name="currency">
+            <% ['CNY','USD','EUR','HKD','JPY','GBP','SGD'].forEach(function(c){ %><option value="<%= c %>" <%= c === baseCurrency ? 'selected' : '' %>><%= c %></option><% }); %>
+          </select></div>
+        </div>
+
+        <div class="v4-credit-preview hidden" id="new-acc-credit-preview">
+          <span>信用额度与负债实时试算</span>
+          <b class="amount" id="new-acc-credit-preview-val">可用额度 ¥0.00 · 计入负债 ¥0.00</b>
+        </div>
+
+        <div class="account-fields account-credit-fields">
+          <div class="field" style="flex:1;min-width:130px"><label>授信总额度</label><input type="text" name="credit_limit" id="new-acc-limit" inputmode="decimal" placeholder="例如：30000"></div>
+          <div class="field" style="flex:1;min-width:140px"><label>计费模式</label><select name="billing_mode" id="new-acc-billing-mode">
+            <option value="statement">账单制（固定出账/还款日）</option>
+            <option value="revolving">随借随还（如微信分付）</option>
+          </select></div>
+          <div class="field" style="flex:1;min-width:95px"><label>出账日</label><input type="number" name="bill_day" id="new-acc-bill-day" min="1" max="31" placeholder="1"></div>
+          <div class="field" style="flex:1;min-width:95px"><label>还款日</label><input type="number" name="due_day" id="new-acc-due-day" min="1" max="31" placeholder="9"></div>
+          <div class="field" style="flex:1;min-width:110px"><label>还款月份</label><select name="due_month_offset" id="new-acc-due-offset">
+            <option value="0">同月还款</option>
+            <option value="1" selected>次月还款</option>
+          </select></div>
+          <div class="field" style="flex:1;min-width:130px"><label>平台 / 银行</label><input type="text" name="institution" id="new-acc-inst" placeholder="如：蚂蚁消费金融"></div>
+          <div class="field" style="flex:2;min-width:150px"><label>备注</label><input type="text" name="note"></div>
+        </div>
+        <div class="row wrap" style="gap:14px">
+          <label class="check"><input type="checkbox" name="include_in_net" value="1" checked> 计入净资产</label>
+          <label class="check hidden" id="new-acc-auto-bill-wrap"><input type="checkbox" name="auto_enable_billing" value="1" checked> 自动开启账单归集与到期提醒</label>
+          <span class="spacer"></span>
+          <button class="btn btn-primary" type="submit">创建账户</button>
+        </div>
+      </form>
+    </div>
+    <% } %>
+
+    <% if (archived.length&&canWrite(ledger.role)) { %>
+      <div class="card account-archive mt16">
+        <div class="card-head"><h2>已停用账户</h2><span class="muted small">历史记录仍完整保留</span></div>
+        <div class="row wrap" style="gap:8px">
+          <% archived.forEach(function(a){ %>
+            <span class="chip"><%= a.icon %> <%= a.name %>
+              <form method="post" action="/accounts/<%= a.id %>/archive" style="display:inline">
+                <input type="hidden" name="_csrf" value="<%= csrf %>">
+                <button class="btn btn-sm">恢复</button>
+              </form>
+            </span>
+          <% }); %>
+        </div>
+      </div>
+    <% } %>
+  </div>
+
+  <!-- Apple v4 Right-Side Account Inspector -->
+  <% if (firstAcc) { %>
+  <aside class="accounts-inspector card" id="accountInspector" aria-label="账户详情检视">
+    <div class="v4-pass <%= brandClass(firstAcc) %>" id="insPass">
+      <div class="row between" style="align-items:flex-start">
+        <div>
+          <div class="tiny" style="opacity:.8" id="insTypeLabel"><%= firstAcc.typeLabel %><%= firstAcc.is_credit ? (firstAcc.billing_mode === 'revolving' ? ' · 随借随还' : ' · 账单制') : '' %></div>
+          <div class="bold" style="font-size:19px;margin-top:2px" id="insName"><%= firstAcc.name %></div>
+        </div>
+        <span class="chip" style="background:rgba(255,255,255,.18);color:inherit;border-color:transparent" id="insDueBadge"><%= firstAcc.is_credit && firstAcc.days_until_due !== null ? (firstAcc.days_until_due + '天后还') : firstAcc.currency %></span>
+      </div>
+      <div class="row between" style="align-items:flex-end">
+        <div>
+          <div class="tiny" style="opacity:.78" id="insBalLabel"><%= firstAcc.is_credit ? '当前待还' : '当前余额' %></div>
+          <div class="v4-pass-amount" id="insBalVal"><%= firstAcc.is_credit ? helpers.money(firstAcc.used_cents, firstAcc.currency) : helpers.money(firstAcc.balance_cents, firstAcc.currency) %></div>
+        </div>
+        <div class="right tiny" style="opacity:.85" id="insSubMeta"><%= firstAcc.is_credit && firstAcc.credit_limit ? ('额度 ' + helpers.money(firstAcc.credit_limit, firstAcc.currency)) : (firstAcc.institution || '') %></div>
+      </div>
+    </div>
+
+    <div class="grid grid-2" style="gap:10px" id="insKpis">
+      <div class="stat" style="padding:12px 14px">
+        <div class="label" id="insKpi1Label"><%= firstAcc.is_credit ? '可用额度' : '近30天流入' %></div>
+        <div class="value amount" style="font-size:16px" id="insKpi1Val"><%= firstAcc.is_credit ? (firstAcc.credit_limit ? helpers.money(firstAcc.available_cents, firstAcc.currency) : '未设额度') : ('+' + helpers.fmtAmount(firstAcc.flow.inflow)) %></div>
+      </div>
+      <div class="stat" style="padding:12px 14px">
+        <div class="label" id="insKpi2Label"><%= firstAcc.is_credit ? '额度使用率' : '近30天流出' %></div>
+        <div class="value amount" style="font-size:16px" id="insKpi2Val"><%= firstAcc.is_credit ? (firstAcc.utilization_pct !== null ? firstAcc.utilization_pct + '%' : '—') : ('-' + helpers.fmtAmount(firstAcc.flow.out)) %></div>
+      </div>
+    </div>
+
+    <div class="row" style="gap:8px" id="insActions">
+      <a class="btn btn-dark" style="flex:1" id="insPrimaryBtn" href="<%= firstAcc.repay_url || ('/accounts/' + firstAcc.id) %>"><%= firstAcc.is_credit ? '记录还款' : '查看明细' %></a>
+      <a class="btn" style="flex:1" id="insDetailBtn" href="/accounts/<%= firstAcc.id %>">流水明细</a>
+      <% if(canWrite(ledger.role)){ %><button type="button" class="btn" id="insEditBtn" data-id="<%= firstAcc.id %>">编辑</button><% } %>
+    </div>
+
+    <div class="v4-kv-list" id="insMetaList">
+      <div class="v4-kv-row"><span class="muted">币种</span><b id="insCurrency"><%= firstAcc.currency %></b></div>
+      <div class="v4-kv-row"><span class="muted">净资产统计</span><b id="insNet"><%= firstAcc.include_in_net ? (firstAcc.isLiability ? '计入（负债）' : '计入（资产）') : '不计入' %></b></div>
+      <div class="v4-kv-row"><span class="muted">账期 / 机构</span><span id="insCycle"><%= firstAcc.is_credit ? (firstAcc.billing_mode === 'revolving' ? '随借随还' : (firstAcc.bill_day ? firstAcc.bill_day + '日出账 · ' + (firstAcc.due_month_offset === 0 ? '同月' : '次月') + (firstAcc.due_day || '') + '日还' : '未设账期')) : (firstAcc.institution || '—') %></span></div>
+    </div>
+
+    <div class="v4-kv-list" id="insRecentWrap">
+      <div class="row between"><b class="small">最近流水</b><a class="tiny" id="insRecentAll" href="/accounts/<%= firstAcc.id %>">全部 ›</a></div>
+      <div id="insRecentList" style="display:flex;flex-direction:column;gap:9px">
+        <% if (!firstAcc.recent_txns.length) { %>
+          <div class="tiny muted">暂无流水记录</div>
+        <% } else { %>
+          <% firstAcc.recent_txns.forEach(function(t){ %>
+            <div class="row between small">
+              <div style="min-width:0"><div class="bold" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><%= t.merchant || t.note || t.category_name || t.type %></div><div class="tiny muted"><%= t.txn_date %></div></div>
+              <span class="amount <%= ['expense','fee','lend','repay_pay'].includes(t.type) ? 'expense' : 'income' %>"><%= helpers.money(t.amount_cents, t.currency) %></span>
+            </div>
+          <% }); %>
+        <% } %>
+      </div>
+    </div>
+  </aside>
+  <% } %>
+</div>
+
+<script id="accountsInspectorData" type="application/json"><%- JSON.stringify(accounts.map(function(a){
+  return {
+    id: a.id, name: a.name, type: a.type, typeLabel: a.typeLabel, icon: a.icon, currency: a.currency,
+    institution: a.institution || '', card_no: a.card_no || '', is_credit: !!a.is_credit, isLiability: !!a.isLiability,
+    billing_mode: a.billing_mode || 'statement', bill_day: a.bill_day, due_day: a.due_day, due_month_offset: a.due_month_offset,
+    days_until_due: a.days_until_due, include_in_net: !!a.include_in_net, brand: brandClass(a),
+    balance_fmt: helpers.money(a.balance_cents, a.currency),
+    used_fmt: helpers.money(a.used_cents, a.currency),
+    limit_fmt: a.credit_limit ? helpers.money(a.credit_limit, a.currency) : '',
+    avail_fmt: a.credit_limit ? helpers.money(a.available_cents, a.currency) : '未设额度',
+    util_pct: a.utilization_pct,
+    flow_in: '+' + helpers.fmtAmount(a.flow.inflow),
+    flow_out: '-' + helpers.fmtAmount(a.flow.out),
+    repay_url: a.repay_url || ('/accounts/' + a.id),
+    recent: (a.recent_txns || []).map(function(t){
+      return { title: t.merchant || t.note || t.category_name || t.type, date: t.txn_date, amount: helpers.money(t.amount_cents, t.currency), out: ['expense','fee','lend','repay_pay'].includes(t.type) };
+    })
+  };
+})).replace(/</g, '\\u003c') %></script>
+
 <script>
 (function(){
   document.querySelectorAll('.acc-edit').forEach(function(a){
@@ -170,11 +418,173 @@
       if (f) f.classList.toggle('hidden');
     });
   });
-  var sel = document.getElementById('new-acc-type');
-  if (sel) sel.addEventListener('change', function(){
-    var map = { cash:'💵', debit:'🏦', credit:'💳', virtual:'📱', prepaid:'🎫', investment:'📈', receivable:'📥', payable:'📤', loan:'🏚️', other:'📦' };
-    var iconInput = document.querySelector('#new-account input[name="icon"]');
-    if (iconInput && map[sel.value]) iconInput.value = map[sel.value];
+
+  // Category filter + real-time search + List/Card view mode
+  var activeFilter = 'all';
+  var searchQuery = '';
+  function applyFilters() {
+    document.querySelectorAll('.account-type-group').forEach(function(sec){
+      var bucket = sec.dataset.filterBucket;
+      var bucketOk = activeFilter === 'all' || bucket === activeFilter;
+      var visibleInGroup = 0;
+      sec.querySelectorAll('.account-entry').forEach(function(entry){
+        var hay = entry.dataset.accSearch || '';
+        var match = bucketOk && (!searchQuery || hay.indexOf(searchQuery) !== -1);
+        entry.classList.toggle('hidden', !match);
+        if (match) visibleInGroup++;
+      });
+      sec.classList.toggle('hidden', visibleInGroup === 0);
+    });
+  }
+  document.querySelectorAll('[data-acc-filter]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      activeFilter = btn.dataset.accFilter;
+      document.querySelectorAll('[data-acc-filter]').forEach(function(b){ b.classList.toggle('active', b === btn); });
+      applyFilters();
+    });
   });
+  var searchInput = document.getElementById('accSearchInput');
+  if (searchInput) {
+    searchInput.addEventListener('input', function(){
+      searchQuery = searchInput.value.trim().toLowerCase();
+      applyFilters();
+    });
+  }
+  var root = document.getElementById('accountGroupsRoot');
+  var btnList = document.getElementById('accViewList');
+  var btnCards = document.getElementById('accViewCards');
+  function setView(mode) {
+    if (!root) return;
+    root.classList.toggle('acc-list-mode', mode !== 'cards');
+    root.classList.toggle('acc-cards-mode', mode === 'cards');
+    if (btnList) btnList.classList.toggle('active', mode !== 'cards');
+    if (btnCards) btnCards.classList.toggle('active', mode === 'cards');
+    try { localStorage.setItem('hl_acc_view', mode); } catch (_) {}
+  }
+  if (btnList) btnList.addEventListener('click', function(){ setView('list'); });
+  if (btnCards) btnCards.addEventListener('click', function(){ setView('cards'); });
+  try { if (localStorage.getItem('hl_acc_view') === 'cards') setView('cards'); } catch (_) {}
+
+  // Right-side Apple Inspector live selection
+  var dataEl = document.getElementById('accountsInspectorData');
+  var accMap = {};
+  try { JSON.parse(dataEl ? dataEl.textContent : '[]').forEach(function(x){ accMap[String(x.id)] = x; }); } catch (_) {}
+  function escHtml(s){ return String(s || '').replace(/[&<>"']/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
+  function selectInspector(id) {
+    var a = accMap[String(id)];
+    if (!a || !document.getElementById('accountInspector')) return;
+    document.querySelectorAll('.account-entry').forEach(function(el){ el.classList.toggle('is-selected', el.dataset.accId === String(id)); });
+    var pass = document.getElementById('insPass');
+    pass.className = 'v4-pass ' + a.brand;
+    document.getElementById('insTypeLabel').textContent = a.typeLabel + (a.is_credit ? (a.billing_mode === 'revolving' ? ' · 随借随还' : ' · 账单制') : '');
+    document.getElementById('insName').textContent = a.name;
+    document.getElementById('insDueBadge').textContent = a.is_credit && a.days_until_due !== null ? (a.days_until_due + '天后还') : a.currency;
+    document.getElementById('insBalLabel').textContent = a.is_credit ? '当前待还' : '当前余额';
+    document.getElementById('insBalVal').textContent = a.is_credit ? a.used_fmt : a.balance_fmt;
+    document.getElementById('insSubMeta').textContent = a.is_credit && a.limit_fmt ? ('额度 ' + a.limit_fmt) : a.institution;
+    document.getElementById('insKpi1Label').textContent = a.is_credit ? '可用额度' : '近30天流入';
+    document.getElementById('insKpi1Val').textContent = a.is_credit ? a.avail_fmt : a.flow_in;
+    document.getElementById('insKpi2Label').textContent = a.is_credit ? '额度使用率' : '近30天流出';
+    document.getElementById('insKpi2Val').textContent = a.is_credit ? (a.util_pct !== null ? a.util_pct + '%' : '—') : a.flow_out;
+    var pBtn = document.getElementById('insPrimaryBtn');
+    pBtn.href = a.repay_url;
+    pBtn.textContent = a.is_credit ? '记录还款' : '查看明细';
+    document.getElementById('insDetailBtn').href = '/accounts/' + a.id;
+    var insEditBtn = document.getElementById('insEditBtn');
+    if (insEditBtn) insEditBtn.dataset.id = String(a.id);
+    document.getElementById('insRecentAll').href = '/accounts/' + a.id;
+    document.getElementById('insCurrency').textContent = a.currency;
+    document.getElementById('insNet').textContent = a.include_in_net ? (a.isLiability ? '计入（负债）' : '计入（资产）') : '不计入';
+    document.getElementById('insCycle').textContent = a.is_credit
+      ? (a.billing_mode === 'revolving' ? '随借随还' : (a.bill_day ? a.bill_day + '日出账 · ' + (a.due_month_offset === 0 ? '同月' : '次月') + (a.due_day || '') + '日还' : '未设账期'))
+      : (a.institution || '—');
+    var listEl = document.getElementById('insRecentList');
+    if (!a.recent.length) {
+      listEl.innerHTML = '<div class="tiny muted">暂无流水记录</div>';
+    } else {
+      listEl.innerHTML = a.recent.map(function(t){
+        return '<div class="row between small"><div style="min-width:0"><div class="bold" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escHtml(t.title) + '</div><div class="tiny muted">' + escHtml(t.date) + '</div></div><span class="amount ' + (t.out ? 'expense' : 'income') + '">' + escHtml(t.amount) + '</span></div>';
+      }).join('');
+    }
+  }
+  if (root) root.classList.add('acc-js-ready');
+  var insEditTrigger = document.getElementById('insEditBtn');
+  if (insEditTrigger) {
+    insEditTrigger.addEventListener('click', function(){
+      var id = insEditTrigger.dataset.id;
+      var entry = document.querySelector('.account-entry[data-acc-id="' + id + '"]');
+      var formEl = document.querySelector('.acc-edit-form[data-id="' + id + '"]');
+      if (formEl) {
+        formEl.classList.remove('hidden');
+        if (entry) entry.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+  }
+  document.querySelectorAll('.account-entry').forEach(function(el){
+    el.addEventListener('click', function(e){
+      var selectLink = e.target.closest('.acc-select-link');
+      if (selectLink && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        if (window.matchMedia('(min-width: 821px)').matches) {
+          e.preventDefault();
+          selectInspector(el.dataset.accId);
+          return;
+        }
+      }
+      if (e.target.closest('button, a, input, select, form')) return;
+      selectInspector(el.dataset.accId);
+    });
+  });
+
+  // New account form: credit presets + positive debt preview
+  var sel = document.getElementById('new-acc-type');
+  var debtWrap = document.getElementById('new-acc-debt-wrap');
+  var initWrap = document.getElementById('new-acc-initial-wrap');
+  var previewEl = document.getElementById('new-acc-credit-preview');
+  var previewVal = document.getElementById('new-acc-credit-preview-val');
+  var autoBillWrap = document.getElementById('new-acc-auto-bill-wrap');
+  var limitIn = document.getElementById('new-acc-limit');
+  var debtIn = document.getElementById('new-acc-debt');
+  var modeSel = document.getElementById('new-acc-billing-mode');
+  function syncNewCreditUI() {
+    if (!sel) return;
+    var isCredit = sel.value === 'credit' || sel.value === 'credit_line';
+    if (debtWrap) debtWrap.classList.toggle('hidden', !isCredit);
+    if (initWrap) initWrap.classList.toggle('hidden', isCredit);
+    if (previewEl) previewEl.classList.toggle('hidden', !isCredit);
+    if (autoBillWrap) autoBillWrap.classList.toggle('hidden', !isCredit || (modeSel && modeSel.value === 'revolving'));
+    if (isCredit && previewVal) {
+      var lim = parseFloat(limitIn && limitIn.value) || 0;
+      var debt = Math.max(0, parseFloat(debtIn && debtIn.value) || 0);
+      var avail = Math.max(0, lim - debt);
+      previewVal.textContent = (lim > 0 ? ('可用额度 ¥' + avail.toFixed(2) + ' · ') : '') + '计入负债 -¥' + debt.toFixed(2);
+    }
+  }
+  if (sel) sel.addEventListener('change', function(){
+    var map = { cash:'💵', debit:'🏦', credit_line:'⚡', credit:'💳', virtual:'📱', prepaid:'🎫', investment:'📈', receivable:'📥', payable:'📤', loan:'🏚️', other:'📦' };
+    var iconInput = document.getElementById('new-acc-icon');
+    if (iconInput && map[sel.value]) iconInput.value = map[sel.value];
+    syncNewCreditUI();
+  });
+  if (limitIn) limitIn.addEventListener('input', syncNewCreditUI);
+  if (debtIn) debtIn.addEventListener('input', syncNewCreditUI);
+  if (modeSel) modeSel.addEventListener('change', syncNewCreditUI);
+  document.querySelectorAll('[data-preset]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var p = JSON.parse(btn.dataset.preset);
+      document.querySelectorAll('[data-preset]').forEach(function(b){ b.classList.toggle('active', b === btn); });
+      document.getElementById('new-acc-name').value = p.name;
+      sel.value = p.type; sel.dispatchEvent(new Event('change', { bubbles: true }));
+      document.getElementById('new-acc-icon').value = p.icon;
+      document.getElementById('new-acc-inst').value = p.institution || '';
+      modeSel.value = p.billing_mode || 'statement'; modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+      document.getElementById('new-acc-bill-day').value = p.bill_day || '';
+      document.getElementById('new-acc-due-day').value = p.due_day || '';
+      document.getElementById('new-acc-due-offset').value = String(p.due_month_offset ?? 1);
+      document.getElementById('new-acc-due-offset').dispatchEvent(new Event('change', { bubbles: true }));
+      syncNewCreditUI();
+      document.getElementById('new-acc-limit').focus();
+    });
+  });
+  syncNewCreditUI();
 })();
 </script>

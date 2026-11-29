@@ -61,7 +61,7 @@
         <a class="nav-item <%= activeNav === 'budgets' ? 'active' : '' %>" href="/budgets"><svg class="icon"><use href="#i-target"></use></svg>预算管理</a>
         <a class="nav-item <%= activeNav === 'recurring' ? 'active' : '' %>" href="/recurring"><svg class="icon"><use href="#i-repeat"></use></svg>定期记账</a>
         <a class="nav-item <%= activeNav === 'subscriptions' ? 'active' : '' %>" href="/subscriptions"><svg class="icon"><use href="#i-receipt"></use></svg>订阅扣费</a>
-        <a class="nav-item <%= activeNav === 'finance' ? 'active' : '' %>" href="/finance"><svg class="icon"><use href="#i-credit-card"></use></svg>贷款与信用卡</a>
+        <a class="nav-item <%= activeNav === 'finance' ? 'active' : '' %>" href="/finance"><svg class="icon"><use href="#i-credit-card"></use></svg>贷款与信用账户</a>
         <a class="nav-item <%= activeNav === 'debts' ? 'active' : '' %>" href="/debts"><svg class="icon"><use href="#i-hand-coins"></use></svg>借钱台账</a>
         <a class="nav-item <%= activeNav === 'advances' ? 'active' : '' %>" href="/advances" <%= activeNav === 'advances' ? 'aria-current=page' : '' %>><svg class="icon"><use href="#i-arrow-left-right"></use></svg>代垫与回收</a>
         <a class="nav-item <%= activeNav === 'goals' ? 'active' : '' %>" href="/goals"><svg class="icon"><use href="#i-piggy-bank"></use></svg>储蓄目标</a>
@@ -105,45 +105,47 @@
       <button class="nav-burger" id="navBurger" type="button" aria-label="打开菜单" aria-controls="sidebarNav" aria-expanded="false">
         <svg class="icon"><use href="#i-menu"></use></svg>
       </button>
-      <div style="flex:1;min-width:0">
+      <div class="topbar-heading" style="flex:1;min-width:0">
         <h1><%= title || '' %></h1>
         <% if (typeof sub !== 'undefined' && sub) { %><div class="sub"><%= sub %></div><% } %>
       </div>
-      <a class="btn btn-sm btn-icon" href="/search" title="搜索" aria-label="搜索"><svg class="icon sm"><use href="#i-search"></use></svg></a>
-      <% if (ledger && canWrite(ledger.role)) { %><a class="btn btn-sm btn-primary" href="/transactions/new" aria-label="记一笔"><svg class="icon sm"><use href="#i-plus"></use></svg><span class="btn-label">记一笔</span></a><% } %>
-      <% if (ledger && canWrite(ledger.role)) { %>
-        <button id="aiTopBtn" class="btn btn-sm btn-icon" type="button" title="AI 记账助手" aria-label="AI 记账助手"><svg class="icon sm"><use href="#i-bot"></use></svg></button>
-      <% } %>
-      <div class="user-menu" id="userMenu">
-        <button class="user-menu-btn" type="button" id="userMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="userMenuDrop">
-          <% if (helpers.avatarUrl(user)) { %>
-            <img id="userMenuAvatar" class="avatar avatar-img avatar-click" src="<%= helpers.avatarUrl(user) %>" alt="" title="点击更换头像">
-          <% } else { %>
-            <span id="userMenuAvatar" class="avatar avatar-click" style="background:<%= user ? user.avatar_color : '#3d6df5' %>" title="点击更换头像"><%= helpers.initials(user ? user.display_name : '?') %></span>
-          <% } %>
-          <span class="user-menu-name"><%= user ? user.display_name : '' %></span>
-          <span class="caret"><svg class="icon sm"><use href="#i-chevron-down"></use></svg></span>
-        </button>
-        <%# 全站通用：点头像直接换头像（不进设置页） %>
-        <input type="file" id="userAvatarFile" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
-        <div class="user-menu-drop hidden" id="userMenuDrop">
-          <div class="user-menu-head">
+      <div class="topbar-island">
+        <a class="btn btn-sm btn-icon" href="/search" title="搜索" aria-label="搜索"><svg class="icon sm"><use href="#i-search"></use></svg></a>
+        <% if (ledger && canWrite(ledger.role)) { %><a class="btn btn-sm btn-primary" href="/transactions/new" aria-label="记一笔"><svg class="icon sm"><use href="#i-plus"></use></svg><span class="btn-label">记一笔</span></a><% } %>
+        <% if (ledger && canWrite(ledger.role)) { %>
+          <button id="aiTopBtn" class="btn btn-sm btn-icon" type="button" title="AI 记账助手" aria-label="AI 记账助手"><svg class="icon sm"><use href="#i-bot"></use></svg></button>
+        <% } %>
+        <div class="user-menu" id="userMenu">
+          <button class="user-menu-btn" type="button" id="userMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="userMenuDrop">
             <% if (helpers.avatarUrl(user)) { %>
-              <img class="avatar avatar-img" src="<%= helpers.avatarUrl(user) %>" alt="">
+              <img id="userMenuAvatar" class="avatar avatar-img avatar-click" src="<%= helpers.avatarUrl(user) %>" alt="" title="点击更换头像">
             <% } else { %>
-              <span class="avatar" style="background:<%= user ? user.avatar_color : '#3d6df5' %>"><%= helpers.initials(user ? user.display_name : '?') %></span>
+              <span id="userMenuAvatar" class="avatar avatar-click" style="background:<%= user ? user.avatar_color : '#111113' %>" title="点击更换头像"><%= helpers.initials(user ? user.display_name : '?') %></span>
             <% } %>
-            <div>
-              <b><%= user ? user.display_name : '' %></b>
-              <div class="tiny muted">@<%= user ? user.username : '' %><%= isAdmin ? ' · 管理员' : '' %></div>
+            <span class="user-menu-name"><%= user ? user.display_name : '' %></span>
+            <span class="caret"><svg class="icon sm"><use href="#i-chevron-down"></use></svg></span>
+          </button>
+          <%# 全站通用：点头像直接换头像（不进设置页） %>
+          <input type="file" id="userAvatarFile" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+          <div class="user-menu-drop hidden" id="userMenuDrop">
+            <div class="user-menu-head">
+              <% if (helpers.avatarUrl(user)) { %>
+                <img class="avatar avatar-img" src="<%= helpers.avatarUrl(user) %>" alt="">
+              <% } else { %>
+                <span class="avatar" style="background:<%= user ? user.avatar_color : '#111113' %>"><%= helpers.initials(user ? user.display_name : '?') %></span>
+              <% } %>
+              <div>
+                <b><%= user ? user.display_name : '' %></b>
+                <div class="tiny muted">@<%= user ? user.username : '' %><%= isAdmin ? ' · 管理员' : '' %></div>
+              </div>
             </div>
+            <a class="user-menu-item" href="/settings#account"><svg class="icon"><use href="#i-user-round"></use></svg>个人资料与头像</a>
+            <a class="user-menu-item" href="/settings"><svg class="icon"><use href="#i-settings"></use></svg>设置</a>
+            <form method="post" action="/logout">
+              <input type="hidden" name="_csrf" value="<%= csrf %>">
+              <button class="user-menu-item danger" type="submit"><svg class="icon"><use href="#i-log-out"></use></svg>退出登录</button>
+            </form>
           </div>
-          <a class="user-menu-item" href="/settings#account"><svg class="icon"><use href="#i-user-round"></use></svg>个人资料与头像</a>
-          <a class="user-menu-item" href="/settings"><svg class="icon"><use href="#i-settings"></use></svg>设置</a>
-          <form method="post" action="/logout">
-            <input type="hidden" name="_csrf" value="<%= csrf %>">
-            <button class="user-menu-item danger" type="submit"><svg class="icon"><use href="#i-log-out"></use></svg>退出登录</button>
-          </form>
         </div>
       </div>
     </header>

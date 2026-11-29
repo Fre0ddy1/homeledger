@@ -85,6 +85,31 @@
       <% } %>
     </div>
 
+    <% if (typeof creditAccounts !== 'undefined' && creditAccounts.length) { %>
+    <div class="card" data-dashboard-column="plans">
+      <div class="card-head">
+        <h2>待还信用账单</h2>
+        <a class="btn btn-sm" href="/finance">管理</a>
+      </div>
+      <% creditAccounts.slice(0, 5).forEach(function(a){ %>
+        <div class="row between" style="padding:8px 0;border-bottom:1px solid var(--border)">
+          <div style="min-width:0">
+            <div class="bold small"><%= a.name %> <span class="chip"><%= a.type === 'credit_line' ? (a.billing_mode === 'revolving' ? '随借随还' : '消费信用') : '信用卡' %></span></div>
+            <div class="tiny muted mt8" style="margin-top:2px">
+              <% if (a.next_due_date) { %>下期还款 <%= a.next_due_date.slice(5) %><%= a.days_until_due !== null ? ' · ' + (a.days_until_due === 0 ? '今天' : a.days_until_due + '天后') : '' %><% } else if (a.billing_mode === 'revolving') { %>随借随还 · 随时可还<% } else { %>待设置账期<% } %>
+              <% if (a.credit_limit) { %> · 可用 <%= helpers.money(a.available_cents, a.currency) %><% } %>
+            </div>
+          </div>
+          <span class="amount <%= a.used_cents > 0 ? 'expense' : '' %>"><%= helpers.money(a.used_cents, a.currency) %></span>
+        </div>
+      <% }); %>
+      <div class="row between mt12">
+        <span class="tiny muted">总待还 <b class="amount expense"><%= helpers.money(overview.creditSummary ? overview.creditSummary.used_cents : 0, overview.currency) %></b></span>
+        <a class="btn btn-sm btn-dark" href="/transactions/new?type=repayment">去还款</a>
+      </div>
+    </div>
+    <% } %>
+
     <div class="card" data-dashboard-column="analysis">
       <div class="card-head"><h2>账户余额</h2><a class="btn btn-sm" href="/accounts">管理</a></div>
       <% if (!overview.accounts.length) { %>

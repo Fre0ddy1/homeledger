@@ -215,9 +215,14 @@ const KEYWORD_RULES = [
 ];
 
 const ACCOUNT_KEYWORDS = [
-  [/支付宝|花呗|余额宝|蚂蚁|alipay/i, '支付宝'],
+  [/花呗|蚂蚁花呗/i, '花呗'],
+  [/白条|京东白条/i, '白条'],
+  [/美团月付/i, '美团月付'],
+  [/抖音月付/i, '抖音月付'],
+  [/微信分付|分付/i, '微信分付'],
+  [/支付宝|余额宝|蚂蚁|alipay/i, '支付宝'],
   [/微信|零钱通|财付通|wechat/i, '微信'],
-  [/京东|白条/i, '京东'],
+  [/京东/i, '京东'],
   [/云闪付|银联/i, '银行卡'],
   [/银行卡|储蓄卡|借记卡|提现到卡|转到卡/i, '银行卡'],
   [/现金|钞/i, '现金'],
@@ -614,8 +619,16 @@ function resolveAccountId(ledgerId, nameHint) {
   const hint = String(nameHint).replace(/\s/g, '');
   for (const a of accounts) if (hint.includes(a.name.replace(/\s/g, '')) || a.name.replace(/\s/g, '').includes(hint)) return Number(a.id);
   for (const a of accounts) {
+    if (hint.includes('花呗') && /花呗/.test(a.name)) return Number(a.id);
+    if (hint.includes('白条') && /白条/.test(a.name)) return Number(a.id);
+    if (hint.includes('美团月付') && /美团月付/.test(a.name)) return Number(a.id);
+    if (hint.includes('抖音月付') && /抖音月付/.test(a.name)) return Number(a.id);
+    if (hint.includes('分付') && /分付/.test(a.name)) return Number(a.id);
+  }
+  for (const a of accounts) {
     if ((hint.includes('支付宝') || hint.includes('花呗')) && /支付宝|花呗/.test(a.name)) return Number(a.id);
-    if (hint.includes('微信') && /微信/.test(a.name)) return Number(a.id);
+    if ((hint.includes('微信') || hint.includes('分付')) && /微信|分付/.test(a.name)) return Number(a.id);
+    if ((hint.includes('京东') || hint.includes('白条')) && /京东|白条/.test(a.name)) return Number(a.id);
     if (hint.includes('现金') && /现金/.test(a.name)) return Number(a.id);
     if (hint.includes('信用') && /信用/.test(a.name)) return Number(a.id);
   }

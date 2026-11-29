@@ -270,12 +270,14 @@ function ensureAccount(ledgerId, name, createdList, defaultCurrency = 'CNY') {
   if (!name) return null;
   const id = resolveAccountId(ledgerId, name);
   if (id) return id;
-  const type = /信用/.test(name) ? 'credit' : /支付宝|微信|京东|云闪付/.test(name) ? 'virtual' : /银行|卡/.test(name) ? 'debit' : 'other';
-  const icon = type === 'credit' ? '💳' : type === 'virtual' ? '📱' : type === 'debit' ? '🏦' : '📦';
+  const isCreditLine = /花呗|白条|月付|分付|拿去花|先用后付|信用购/.test(name);
+  const type = isCreditLine ? 'credit_line' : /信用/.test(name) ? 'credit' : /支付宝|微信|京东|云闪付/.test(name) ? 'virtual' : /银行|卡/.test(name) ? 'debit' : 'other';
+  const icon = type === 'credit_line' ? '⚡' : type === 'credit' ? '💳' : type === 'virtual' ? '📱' : type === 'debit' ? '🏦' : '📦';
+  const billingMode = /分付/.test(name) ? 'revolving' : 'statement';
   const r = run(
-    `INSERT INTO accounts (ledger_id, name, type, icon, currency, initial_cents, balance_cents, sort_order, note, created_at)
-     VALUES (?,?,?,?,?,0,0,999,?,?)`,
-    ledgerId, String(name).slice(0, 30), type, icon, defaultCurrency, '由账单导入自动创建', nowStr()
+    `INSERT INTO accounts (ledger_id, name, type, icon, currency, initial_cents, balance_cents, billing_mode, sort_order, note, created_at)
+     VALUES (?,?,?,?,?,0,0,?,999,?,?)`,
+    ledgerId, String(name).slice(0, 30), type, icon, defaultCurrency, billingMode, '由账单导入自动创建', nowStr()
   );
   createdList.push(name);
   return r.lastInsertRowid;

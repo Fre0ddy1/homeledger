@@ -20,7 +20,7 @@ description: 家账簿（HomeLedger）记账、亲友借钱、贷款与信用卡
 - 创建未提供时刻保留未知；普通交易局部更新省略`time/txn_time`保留原值，显式`null`或空串清除。非法日期或时刻会报错，不会自动改为今天。`created_at`是录入时间，不是交易发生时间，也不能由调用方改写。
 - 遇到“今天/昨天”等相对日期，先用`GET /ping`返回的`today/server_time/timezone`核对实例日期与时区；`server_time`是实例本地时间字符串。不要拿机器人的本机日期或UTC日期替代。跨时区有歧义时先确认交易日期口径。
 - 用户明确说“昨天18:35”时传对应`date`和`time:"18:35"`；只有“昨天午饭”“昨天下午”或截图没有钟点时，时刻留空，不猜12:00/15:00，不复制录入时刻。AI草稿中的`txn_time`也须有原文/截图依据。
-- `GET /accounts`含`type/type_label/transaction_types`；例如`debit/储蓄卡`、`credit/信用卡`。先辨别账户类型和可用交易类型，同名账户使用已核实的ID，不从名称或图标猜类型。
+- `GET /accounts`含`type/type_label/transaction_types`及信用账户汇总`credit_summary`；例如`debit/储蓄卡`、`credit/信用卡`、`credit_line/消费信用（花呗/白条）`。信用账户额外返回`used_cents/available_cents/utilization_pct/billing_mode/due_month_offset/next_due_date`。先辨别账户类型和可用交易类型，同名账户使用已核实的ID，不从名称或图标猜类型。
 - 交易列表、recent和单笔详情返回`txn_date/txn_time/created_at`及`account_type/account_type_label`、`to_account_type/to_account_type_label`。转账分别说明两端类型；空账户不解释成现金。
 - 创建/更新回执的`transaction`可直接核验交易时间和账户类型。AI批量回执只有IDs时按ID查询详情；未知时刻如实说未提供，不能用`created_at`替代。CSV导出含独立“时间”列，回导保留已知时刻，JSON导出保留`txn_time`。
 
@@ -47,7 +47,7 @@ description: 家账簿（HomeLedger）记账、亲友借钱、贷款与信用卡
 
 已有借款按稳定条目ID关联，不能按姓名自动合并。同一操作超时重试须复用同一个operation_key及相同参数；不能换key反复创建。付款有关联流水时，通过付款详情整体更正、撤销或恢复。
 
-普通收支不得选 loan/receivable/payable 账户；信用卡可用于消费、退款等日常收支。普通转账两端不得选 credit/loan/receivable/payable，信用卡及贷款还款统一用金融还款 API。先读 GET /accounts 的 transaction_types 选择账户；被拒绝时不换成普通支出或伪造来源重试。
+普通收支不得选 loan/receivable/payable 账户；信用卡（`credit`）与消费信用（`credit_line`，如花呗/京东白条/美团月付/抖音月付/微信分付）均可用于消费、退款等日常收支。普通转账两端不得选 credit/credit_line/loan/receivable/payable，信用卡、消费信用及贷款还款统一用金融还款 API（含随借随还 `billing_mode: "revolving"`）。先读 GET /accounts 的 transaction_types 选择账户；被拒绝时不换成普通支出或伪造来源重试。
 
 余额调整、储蓄目标实际入账（`create_txn=true`）和批量报销等现有资金接口也可传`date/time`；只有计划/进度登记时不填实际时刻。返回交易时间是资金发生依据，关联已有来源时以公共服务的来源保护为准。
 
@@ -153,7 +153,7 @@ curl -sS "$HOMELEDGER_URL/api/open/transactions/recent?limit=10" -H "Authorizati
 | `GET /api/open/summary?from=&to=` | 区间收入/支出/结余 |
 | `GET /api/open/reports/categories?kind=expense&from=&to=` | 分类构成（`top=分类名` 下钻二级） |
 | `GET /api/open/reports/trend?months=6` | 近 N 月收支趋势；可选 month=YYYY-MM 指定截止月 |
-| `GET /api/open/accounts` | 账户余额、净资产及`type/type_label/transaction_types` |
+| `GET /api/open/accounts` | 账户余额、净资产、信用额度汇总`credit_summary`及`type/type_label/transaction_types/used_cents/available_cents/utilization_pct/billing_mode/next_due_date` |
 | `GET /api/open/categories` / `GET /api/open/tags` | 有效分类扁平清单、标签；分类可用 `show=deleted` 查询已删除项 |
 | `GET /api/open/debts` / `GET /api/open/budgets` / `GET /api/open/goals` / `GET /api/open/subscriptions` / `GET /api/open/recurring` | 借钱台账 / 预算 / 目标 / 订阅 / 定期记账 |
 | `GET /api/open/notifications` / `GET /api/open/notifications/rules` | 当前账号在绑定账本的通知 / 当天消费及信用卡提醒规则。订阅仍使用订阅自身的 `reminder_days` |
@@ -169,7 +169,7 @@ curl -sS "$HOMELEDGER_URL/api/open/transactions/recent?limit=10" -H "Authorizati
 | `POST /api/open/transactions/:id/restore` | 恢复已删除记录 |
 | `POST /api/open/transactions/:id/refund` | **支出退款（全额/部分）**——针对已确认普通支出/手续费生成关联 `refund` 流水（`refund_of_id`）；省略 `amount`/`amount_cents` 默认退还全部剩余可退金额，可自定义 `amount`/`amount_cents`、`date`/`time`、`account_id`/`account`（默认原账户）、外币 `settlement_amount`/`rate` 与 `note`；超额/重复/待确认/代垫与金融受控支出被拒，删除退款自动恢复可退额度 |
 | `POST /api/open/transactions/bulk-delete` / `bulk-category` / `bulk-tag` / `bulk-reimburse` | 批量删除 / 改分类 / 加标签 / 报销入账（body: `ids` 数组；`bulk-reimburse`可传实际入账`date/time`） |
-| `POST /api/open/accounts` / `:id` / `:id/archive` / `:id/delete` / `:id/adjust` | 账户增改停删；`adjust` 传 `actual_balance` 对齐余额（差额自动记余额调整） |
+| `POST /api/open/accounts` / `:id` / `:id/archive` / `:id/delete` / `:id/adjust` | 账户增改停删；`type` 支持 `credit_line`（花呗/白条/月付/分付），可传 `credit_limit`/`initial_debt`（正数自动存为负债）/`billing_mode`（`statement`\|`revolving`）/`due_month_offset`（0同月/1次月）/`auto_enable_billing`；`adjust` 传 `actual_balance` 对齐余额 |
 | `POST /api/open/categories` / `:id` / `:id/delete` / `:id/restore`；`POST /api/open/tags` / `:id/delete` | 内置/自建分类的增改、软删除与恢复；标签管理 |
 | `POST /api/open/debts`（`create_txn:true` 同时记借出/借入流水）/ `:id/settle`（收还款，缺省金额=全部余额）/ `:id/delete` / `:id/restore` / `:id/link` | 借钱台账（完整参数见金融参考） |
 | `POST /api/open/budgets` / `:id` / `:id/toggle` / `:id/delete` | 预算管理 |

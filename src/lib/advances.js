@@ -128,7 +128,7 @@ function create(lid, uid, d, {previousCategoryId, replacing = false} = {}) {
     if (!person || person.length > 60) throw Error('请填写不超过60字的代垫对象');
     const currency = money.baseCurrency(lid, d.currency);
     const funding = money.account(lid, d.account_id, {currency});
-    if (![...FUND_TYPES, 'credit'].includes(funding.type)) throw Error('代垫付款请选择现金、储蓄卡、支付账户或信用卡');
+    if (![...FUND_TYPES, 'credit', 'credit_line'].includes(funding.type)) throw Error('代垫付款请选择现金、储蓄卡、支付账户、消费信用或信用卡');
     const source = sourceFor(lid, d, funding, amount);
     const personalType = d.type || source?.type || 'expense';
     let actual = moment(d);

@@ -1,25 +1,25 @@
 <div class="grid grid-4 mb16">
   <div class="stat">
-    <div class="label">当前余额</div>
-    <div class="value amount <%= Number(acc.balance_cents) < 0 ? 'expense' : '' %>"><%= helpers.money(acc.balance_cents, acc.currency) %></div>
-    <div class="delta"><%= typeLabel %><%= acc.card_no ? ' · 尾号 ' + acc.card_no : '' %></div>
+    <div class="label"><%= acc.is_credit ? '当前待还' : '当前余额' %></div>
+    <div class="value amount <%= Number(acc.balance_cents) < 0 ? 'expense' : '' %>"><%= acc.is_credit ? helpers.money(acc.used_cents, acc.currency) : helpers.money(acc.balance_cents, acc.currency) %></div>
+    <div class="delta"><%= typeLabel %><%= acc.is_credit ? (acc.billing_mode === 'revolving' ? ' · 随借随还' : ' · 账单制') : '' %><%= acc.card_no ? ' · 尾号 ' + acc.card_no : '' %></div>
   </div>
   <div class="stat">
-    <div class="label">初始余额</div>
-    <div class="value amount"><%= helpers.money(acc.initial_cents, acc.currency) %></div>
-    <div class="delta">创建于 <%= helpers.fmtDate(acc.created_at) %></div>
+    <div class="label"><%= acc.is_credit ? '授信额度' : '初始余额' %></div>
+    <div class="value amount"><%= acc.is_credit ? (acc.credit_limit ? helpers.money(acc.credit_limit, acc.currency) : '未设置') : helpers.money(acc.initial_cents, acc.currency) %></div>
+    <div class="delta"><%= acc.is_credit ? (acc.overpaid_cents > 0 ? '溢缴款 +' + helpers.money(acc.overpaid_cents, acc.currency) : '创建于 ' + helpers.fmtDate(acc.created_at)) : '创建于 ' + helpers.fmtDate(acc.created_at) %></div>
   </div>
   <% if (acc.credit_limit) { %>
   <div class="stat">
     <div class="label">可用额度</div>
-    <div class="value amount"><%= helpers.money(Number(acc.credit_limit) + Number(acc.balance_cents), acc.currency) %></div>
-    <div class="delta">额度 <%= helpers.money(acc.credit_limit) %></div>
+    <div class="value amount"><%= helpers.money(acc.available_cents, acc.currency) %></div>
+    <div class="delta">已用 <%= acc.utilization_pct %>%<%= acc.next_due_date ? ' · 下期还款 ' + acc.next_due_date : '' %></div>
   </div>
   <% } else { %>
   <div class="stat">
-    <div class="label">本月笔数</div>
+    <div class="label">筛选笔数</div>
     <div class="value"><%= result.total %></div>
-    <div class="delta">筛选结果</div>
+    <div class="delta">当前筛选结果</div>
   </div>
   <% } %>
   <div class="stat">
@@ -35,6 +35,9 @@
 <div class="card tight mb16">
   <div class="row wrap">
     <a class="btn btn-primary" href="/transactions/new?account_id=<%= acc.id %>">＋ 记一笔</a>
+    <% if (acc.is_credit) { %>
+      <a class="btn btn-dark" href="<%= (acc.has_credit_profile || acc.billing_mode === 'revolving') ? ('/finance/cards/' + acc.id) : '/finance' %>"><%= acc.billing_mode === 'revolving' ? '去还款' : '账单与还款' %></a>
+    <% } %>
     <a class="btn" href="/accounts">返回账户列表</a>
     <span class="spacer"></span>
     <form method="get" action="/accounts/<%= acc.id %>" class="inline-form">

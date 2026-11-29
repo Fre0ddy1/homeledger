@@ -89,15 +89,23 @@ function allocateCard(lid,paymentId,cardId,body,amount){
 }
 function payCard(lid,uid,id,body){return db.tx(()=>{
  const request=begin(lid,'card',id,body);if(request.existing)return request.existing;
- const card=c.account(lid,id,{type:'credit'});c.baseCurrency(lid,card.currency);require('./cards').profile(lid,id);const funding=c.account(lid,body.account_id,{currency:card.currency,funding:true}),amount=c.cents(body.amount_cents);
- require('./cards').refresh(lid,id);const sources=prepareSources(lid,body,funding,card,amount,amount,'card'),moment=paymentMoment(body,sources,funding);body={...body,time:moment.time};
- const paymentId=createRow(lid,'card',id,funding,amount,0,0,moment.date,request,sources,body);
- cashRows(lid,uid,paymentId,funding,card,amount,0,0,moment.date,body,sources,'信用卡还款 · '+card.name);allocateCard(lid,paymentId,id,body,amount);require('./cards').refresh(lid,id);db.recalcBalances(lid);return detail(lid,paymentId);
+ const card=c.account(lid,id,{type:'credit'});c.baseCurrency(lid,card.currency);
+ const isRevolving=card.billing_mode==='revolving';
+ if(!isRevolving)require('./cards').profile(lid,id);
+ const funding=c.account(lid,body.account_id,{currency:card.currency,funding:true}),amount=c.cents(body.amount_cents);
+ const interest=c.cents(body.interest_cents||0,{zero:true}),fee=c.cents(body.fee_cents||0,{zero:true});
+ if(!isRevolving)require('./cards').refresh(lid,id);
+ const sources=prepareSources(lid,body,funding,card,amount+interest+fee,amount,'card'),moment=paymentMoment(body,sources,funding);body={...body,time:moment.time};
+ const paymentId=createRow(lid,'card',id,funding,amount,interest,fee,moment.date,request,sources,isRevolving?{...body,allocations:[]}:body);
+ const label=(card.type==='credit_line'?'信用账单还款 · ':'信用卡还款 · ')+card.name;
+ cashRows(lid,uid,paymentId,funding,card,amount,interest,fee,moment.date,body,sources,label);
+ if(!isRevolving){allocateCard(lid,paymentId,id,body,amount);require('./cards').refresh(lid,id);}
+ db.recalcBalances(lid);return detail(lid,paymentId);
 });}
 function reverse(lid,id){return db.tx(()=>{
  const p=c.row('finance_payments',lid,id,true);if(p.deleted_at)return detail(lid,id);const rows=detail(lid,id).transactions;
  for(const t of rows){if(t.role==='linked')continue;db.run('UPDATE transactions SET deleted_at=?,updated_at=? WHERE id=?',t.role==='original'?null:db.nowStr(),db.nowStr(),t.id);}
- db.run('UPDATE finance_payments SET deleted_at=? WHERE id=?',db.nowStr(),p.id);db.recalcBalances(lid);require('../borrowing').recalculate(lid);if(p.target_kind==='card')require('./cards').refresh(lid,p.target_id);return detail(lid,id);
+ db.run('UPDATE finance_payments SET deleted_at=? WHERE id=?',db.nowStr(),p.id);db.recalcBalances(lid);require('../borrowing').recalculate(lid);if(p.target_kind==='card'){const acc=db.get('SELECT billing_mode FROM accounts WHERE ledger_id=? AND id=?',lid,p.target_id);if(acc&&acc.billing_mode!=='revolving'&&db.get('SELECT account_id FROM credit_profiles WHERE ledger_id=? AND account_id=?',lid,p.target_id))require('./cards').refresh(lid,p.target_id);}return detail(lid,id);
 });}
 function restore(lid,id){return db.tx(()=>{
  const p=c.row('finance_payments',lid,id,true);if(!p.deleted_at)return detail(lid,id);if(p.replaced_by)throw Error('此付款已经更正，请查看更正记录');const allocations=detail(lid,id).allocations;
@@ -105,7 +113,7 @@ function restore(lid,id){return db.tx(()=>{
  else if(p.allocation_mode!=='auto'){const statements=require('./cards').statements(lid,p.target_id);for(const a of allocations){const s=statements.find(s=>s.id===a.target_id);if(!s||s.dirty||a.principal_cents>Math.max(0,s.total_cents-s.manual_paid_cents))throw Error('账单待核对或待还金额已变化，请重新分配');}}
  const snapshot=JSON.parse(p.sources_json||'[]');for(const old of snapshot){guardTransaction(lid,old.id);require('./cards').guardTransaction(lid,old.id);const t=db.get('SELECT * FROM transactions WHERE ledger_id=? AND id=? AND deleted_at IS NULL',lid,old.id);if(!t||t.type!==old.type||t.account_id!==old.account_id||t.to_account_id!==old.to_account_id||t.amount_cents!==old.amount_cents||t.currency!==old.currency||t.rate!==old.rate||t.amount_base_cents!==old.amount_base_cents||t.status!==old.status||t.txn_date!==old.txn_date||(t.txn_time||null)!==(old.txn_time||null)||t.debt_id)throw Error('来源流水已变化，不能自动恢复');}
  for(const t of detail(lid,id).transactions){if(t.role==='linked')continue;db.run('UPDATE transactions SET deleted_at=?,updated_at=? WHERE id=?',t.role==='original'?db.nowStr():null,db.nowStr(),t.id);}
- db.run('UPDATE finance_payments SET deleted_at=NULL WHERE id=?',p.id);db.recalcBalances(lid);require('../borrowing').recalculate(lid);if(p.target_kind==='card')require('./cards').refresh(lid,p.target_id);return detail(lid,id);
+ db.run('UPDATE finance_payments SET deleted_at=NULL WHERE id=?',p.id);db.recalcBalances(lid);require('../borrowing').recalculate(lid);if(p.target_kind==='card'){const acc=db.get('SELECT billing_mode FROM accounts WHERE ledger_id=? AND id=?',lid,p.target_id);if(acc&&acc.billing_mode!=='revolving'&&db.get('SELECT account_id FROM credit_profiles WHERE ledger_id=? AND account_id=?',lid,p.target_id))require('./cards').refresh(lid,p.target_id);}return detail(lid,id);
 });}
 function allocate(lid,id,body){return db.tx(()=>{const p=c.row('finance_payments',lid,id);if(p.target_kind!=='card')throw Error('贷款期次须通过整体付款修改');db.run('UPDATE finance_payments SET allocation_mode=? WHERE id=?',body.allocations?'manual':'auto',p.id);db.run('DELETE FROM finance_allocations WHERE ledger_id=? AND payment_id=?',lid,p.id);allocateCard(lid,p.id,p.target_id,body,p.amount_cents);require('./cards').refresh(lid,p.target_id);return detail(lid,id);});}
 function amend(lid,uid,id,body){return db.tx(()=>{
@@ -127,9 +135,10 @@ function amend(lid,uid,id,body){return db.tx(()=>{
 
 function repaymentOptions(lid){
  const cards=require('./cards'),loans=require('./loans');
- const cardTargets=cards.list(lid).filter(account=>account.due_month_offset!==null).map(account=>{
-   const card=cards.detail(lid,account.id),due=card.statements.filter(bill=>bill.closing_date<=db.todayStr()).reduce((sum,bill)=>sum+bill.remaining_cents,0);
-   return {target_kind:'card',target_id:account.id,name:account.name,remaining_principal_cents:card.outstanding_cents,due_cents:due,prepaid_cents:card.unallocated_cents,suggested_amount_cents:due};
+ const cardTargets=cards.list(lid).filter(account=>account.billing_mode==='revolving'||account.due_month_offset!==null).map(account=>{
+   const card=cards.detail(lid,account.id);
+   const due=account.billing_mode==='revolving'?card.outstanding_cents:card.statements.filter(bill=>bill.closing_date<=db.todayStr()).reduce((sum,bill)=>sum+bill.remaining_cents,0);
+   return {target_kind:'card',target_id:account.id,name:account.name,account_type:account.type,billing_mode:account.billing_mode||'statement',remaining_principal_cents:card.outstanding_cents,due_cents:due,prepaid_cents:card.unallocated_cents,suggested_amount_cents:due};
  });
  const loanTargets=loans.list(lid).map(loan=>{
    const period=loans.installments(lid,loan.id).find(row=>row.remaining_principal+row.remaining_interest+row.remaining_fee>0);

@@ -86,6 +86,12 @@ router.get('/', auth.requireLogin, (req, res, next) => {
   );
   const aiReady = require('../lib/ai').isAiUsable();
   const subs = require('../lib/subscriptions').overview(ledgerId);
+  const creditAccounts = overview.accounts.filter((a) => a.is_credit).sort((a, b) => {
+    if (a.next_due_date && b.next_due_date) return a.next_due_date.localeCompare(b.next_due_date);
+    if (a.next_due_date) return -1;
+    if (b.next_due_date) return 1;
+    return b.used_cents - a.used_cents;
+  });
 
   res.render('dashboard', {
     title: '总览',
@@ -98,6 +104,7 @@ router.get('/', auth.requireLogin, (req, res, next) => {
     cats: cats,
     incomeCats: incomeCats,
     overview,
+    creditAccounts,
     budgets,
     recent, recentGroups:txn.groupByDate(recent),
     todayList,

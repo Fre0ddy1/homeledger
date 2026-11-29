@@ -540,6 +540,8 @@ ensureColumn('transactions', 'rate_source', 'TEXT');
 ensureColumn('transactions', 'rate_date', 'TEXT');
 ensureColumn('transactions', 'account_amount_cents', 'INTEGER');
 ensureColumn('transactions', 'to_account_amount_cents', 'INTEGER');
+ensureColumn('accounts', 'billing_mode', "TEXT NOT NULL DEFAULT 'statement'");
+ensureColumn('accounts', 'due_month_offset', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('exchange_rates', 'source', "TEXT NOT NULL DEFAULT 'seed'");
 if (migrated.length) console.log(`[db] 已补齐字段：${migrated.join('、')}`);
 // 订阅扣费生成的流水按订阅维度回查（必须在 ensureColumn 之后建索引）
@@ -554,6 +556,7 @@ ensureCoreSchema();
 const ACCOUNT_TYPES = [
   { key: 'cash', label: '现金', icon: '💵', nature: 'asset' },
   { key: 'debit', label: '储蓄卡', icon: '🏦', nature: 'asset' },
+  { key: 'credit_line', label: '消费信用（花呗/白条）', icon: '⚡', nature: 'liability' },
   { key: 'credit', label: '信用卡', icon: '💳', nature: 'liability' },
   { key: 'virtual', label: '虚拟账户（支付宝/微信）', icon: '📱', nature: 'asset' },
   { key: 'prepaid', label: '储值卡/预付', icon: '🎫', nature: 'asset' },
@@ -564,6 +567,8 @@ const ACCOUNT_TYPES = [
   { key: 'other', label: '其他', icon: '📦', nature: 'asset' },
 ];
 const ACCOUNT_TYPE_MAP = Object.fromEntries(ACCOUNT_TYPES.map((t) => [t.key, t]));
+const CREDIT_ACCOUNT_TYPES = ['credit', 'credit_line'];
+const isCreditAccountType = (type) => CREDIT_ACCOUNT_TYPES.includes(type);
 
 /* -------------------------------- 交易类型常量 ------------------------------- */
 
@@ -870,7 +875,7 @@ module.exports = {
   get db() { return db; }, all, get, run, tx, prep,
   DATA_DIR, DB_FILE, nowStr, todayStr, B, N,
   tableColumns, ensureColumn, reopenDatabase, backupDatabase, restoreDatabase,
-  ACCOUNT_TYPES, ACCOUNT_TYPE_MAP,
+  ACCOUNT_TYPES, ACCOUNT_TYPE_MAP, CREDIT_ACCOUNT_TYPES, isCreditAccountType,
   TXN_TYPES, TXN_TYPE_MAP, PRIMARY_TXN_TYPES,
   getSetting, setSetting, allSettings,
   init, seedSystemCategories,
