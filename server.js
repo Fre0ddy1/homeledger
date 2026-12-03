@@ -90,6 +90,19 @@ app.set('trust proxy', true);
 app.set('view engine', 'ejs');
 app.set('views', path.join(ROOT, 'src', 'views'));
 
+// 基础安全响应头 & 公网常见敏感文件/扫描探针快速拒扫（不触碰会话、SQLite 与模板渲染）
+const SCANNER_PROBE_RE = /^\/(?:\.(?!well-known(?:\/|$))(?:env(?:\..+)?|git(?:\/|$)|svn(?:\/|$)|hg(?:\/|$)|htaccess|htpasswd|DS_Store|npmrc|dockerenv)|(?:wp-login\.php|wp-admin(?:\/|$)|xmlrpc\.php|phpmyadmin(?:\/|$)|cgi-bin(?:\/|$)))/i;
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  if (SCANNER_PROBE_RE.test(req.path || '')) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(404).type('text/plain').end('Not Found');
+  }
+  next();
+});
+
 app.use(express.urlencoded({ extended: false, limit: '30mb' }));
 app.use(express.json({ limit: '30mb' }));
 app.use('/static', express.static(path.join(ROOT, 'public'), { maxAge: '7d' }));

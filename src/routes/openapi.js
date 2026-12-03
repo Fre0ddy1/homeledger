@@ -34,10 +34,50 @@ function hashToken(plain) {
 
 /* ------------------------------- 鉴权中间件 ------------------------------- */
 
+/* 未认证/无效令牌的按 IP 失败限流：防止公网持续爆破 Bearer 令牌打穿 SQLite */
+const AUTH_FAIL_MAX = Math.max(3, Number(process.env.OPENAPI_AUTH_FAIL_MAX) || 30);
+const AUTH_FAIL_WINDOW_MS = 5 * 60 * 1000;
+const AUTH_FAIL_LOCK_MS = 10 * 60 * 1000;
+const authFailBuckets = new Map(); // ip -> { count, firstAt, lockedUntil }
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of authFailBuckets) {
+    if ((v.lockedUntil || 0) < now && now - v.firstAt > AUTH_FAIL_WINDOW_MS * 2) authFailBuckets.delete(k);
+  }
+}, 5 * 60 * 1000).unref?.();
+
+function clientIp(req) {
+  return String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 80);
+}
+function checkAuthFailLock(ip) {
+  const rec = authFailBuckets.get(ip);
+  if (!rec || !rec.lockedUntil) return 0;
+  const remain = rec.lockedUntil - Date.now();
+  return remain > 0 ? Math.ceil(remain / 1000) : 0;
+}
+function recordAuthFail(ip) {
+  const now = Date.now();
+  const rec = authFailBuckets.get(ip) || { count: 0, firstAt: now, lockedUntil: 0 };
+  if (now - rec.firstAt > AUTH_FAIL_WINDOW_MS) { rec.count = 0; rec.firstAt = now; rec.lockedUntil = 0; }
+  rec.count += 1;
+  if (rec.count >= AUTH_FAIL_MAX) rec.lockedUntil = now + AUTH_FAIL_LOCK_MS;
+  authFailBuckets.set(ip, rec);
+}
+
 function requireToken(req, res, next) {
+  const ip = clientIp(req);
+  const lockSec = checkAuthFailLock(ip);
+  if (lockSec > 0) {
+    res.set('Retry-After', String(lockSec));
+    return res.status(429).json({ ok: false, error: `鉴权失败次数过多，请 ${lockSec} 秒后再试` });
+  }
+
   const m = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization || ''));
   const plain = m ? m[1].trim() : '';
-  if (!plain) return res.status(401).json({ ok: false, error: '缺少 Bearer 令牌（Authorization: Bearer <令牌>）' });
+  if (!plain) {
+    recordAuthFail(ip);
+    return res.status(401).json({ ok: false, error: '缺少 Bearer 令牌（Authorization: Bearer <令牌>）' });
+  }
 
   const row = get(
     `SELECT t.*, u.username, u.status AS user_status, u.is_admin AS user_is_admin
@@ -45,8 +85,14 @@ function requireToken(req, res, next) {
      WHERE t.token_hash = ? AND t.revoked_at IS NULL`,
     hashToken(plain)
   );
-  if (!row) return res.status(401).json({ ok: false, error: '令牌无效或已吊销' });
-  if (row.user_status !== 'active') return res.status(401).json({ ok: false, error: '令牌所属用户已被禁用' });
+  if (!row) {
+    recordAuthFail(ip);
+    return res.status(401).json({ ok: false, error: '令牌无效或已吊销' });
+  }
+  if (row.user_status !== 'active') {
+    recordAuthFail(ip);
+    return res.status(401).json({ ok: false, error: '令牌所属用户已被禁用' });
+  }
 
   const ledgerId = Number(row.ledger_id) ||
     Number(get('SELECT ledger_id FROM ledger_members WHERE user_id = ? ORDER BY ledger_id LIMIT 1', row.user_id)?.ledger_id) ||
@@ -57,6 +103,7 @@ function requireToken(req, res, next) {
   const member = get('SELECT role FROM ledger_members WHERE user_id = ? AND ledger_id = ?', row.user_id, ledgerId);
   if (!member) return res.status(403).json({ ok: false, error: '令牌所属用户已不是该账本成员，令牌已失效' });
 
+  authFailBuckets.delete(ip);
   req.openAuth = {
     userId: Number(row.user_id), username: row.username, ledgerId,
     tokenId: Number(row.id), tokenName: row.name,

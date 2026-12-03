@@ -6,6 +6,7 @@ data
 data-verify-*
 *.log
 .env
+.env.*
 *.md
 # 本地构建产物与测试数据，绝不能进镜像层
 .screenshots

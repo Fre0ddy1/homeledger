@@ -14,6 +14,7 @@ const SUITE_TIMEOUT_MS = Math.max(1000, Number(process.env.RUN_ALL_TIMEOUT_MS) |
 const SUITES = [
   'verify-about.js',
   'verify-startup.js',
+  'verify-security-hardening.js',
   'verify-settings-admin.js',
   'verify-notification-push.js',
   'verify-ai-chat.js',

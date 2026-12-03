@@ -1,6 +1,6 @@
 # 借钱、贷款、信用卡及定期记账 API
 
-所有路径前缀为 `$HOMELEDGER_URL/api/open`，带 `Authorization: Bearer $HOMELEDGER_TOKEN`。读取允许当前账本成员，写入要求可写成员；写操作审计、令牌频控及账本隔离由服务端执行。返回JSON顶层`ok`及业务字段；非2xx或`ok:false`不能宣称成功。金额首选整数分`*_cents`，不让模型算总额/利息，读取服务端计算结果。本轮金融核销仅支持账本本位币、同币种账户，不自动换汇。
+所有路径前缀为 `$HOMELEDGER_URL/api/open`，带 `Authorization: Bearer $HOMELEDGER_TOKEN`。读取允许当前账本成员，写入要求可写成员；写操作审计、令牌频控、未认证失败 IP 限流（连续鉴权失败返回 429）及账本隔离由服务端执行。返回JSON顶层`ok`及业务字段；非2xx或`ok:false`不能宣称成功。金额首选整数分`*_cents`，不让模型算总额/利息，读取服务端计算结果。本轮金融核销仅支持账本本位币、同币种账户，不自动换汇。
 
 ## 选择模块和重试
 
