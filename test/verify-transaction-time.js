@@ -50,8 +50,8 @@ async function api(url,body){const r=await fetch('http://127.0.0.1:8099/api/open
  r=await api('/transactions/recent');const recent=r.data.transactions.find(t=>Number(t.id)===Number(id));check('recent API保留时刻及类型',recent?.txn_time==='19:03:04'&&recent.account_type_label==='信用卡');
  const reimbursable=txn.createTransaction(lid,uid,{...base,is_reimbursable:true,txn_time:'09:01'});r=await api('/transactions/bulk-reimburse',{ids:[reimbursable],account_id:debit,date:'2026-11-10',time:'16:30'});check('报销入账实际时刻',r.status===200&&txn.getTransaction(r.data.txn_id,lid)?.txn_time==='16:30:00'&&txn.getTransaction(r.data.txn_id,lid)?.txn_date==='2026-11-10');
  r=await api('/goals',{name:'实际时间目标',target_cents:10000,account_id:debit});const goalId=r.data.id;
- r=await api('/goals/'+goalId+'/deposit',{amount_cents:100,create_txn:true,account_id:debit,date:'2026-11-10',time:'10:11'});check('目标实际入账保留时刻',r.status===200&&txn.getTransaction(r.data.txn_id,lid)?.txn_time==='10:11:00');
- r=await api('/goals/'+goalId+'/deposit',{amount_cents:100,create_txn:true,account_id:debit,date:'2026-11-10',time:'24:00'});check('目标入账错误时刻返回400且进度回滚',r.status===400&&db.get('SELECT saved_cents FROM goals WHERE id=?',goalId).saved_cents===100);
+ r=await api('/goals/'+goalId+'/deposit',{amount_cents:100,create_txn:true,from_account_id:other,date:'2026-11-10',time:'10:11'});check('目标实际入账保留时刻',r.status===200&&txn.getTransaction(r.data.txn_id,lid)?.txn_time==='10:11:00'&&txn.getTransaction(r.data.txn_id,lid)?.type==='transfer');
+ r=await api('/goals/'+goalId+'/deposit',{amount_cents:100,create_txn:true,from_account_id:other,date:'2026-11-10',time:'24:00'});check('目标入账错误时刻返回400且进度回滚',r.status===400&&db.get('SELECT saved_cents FROM goals WHERE id=?',goalId).saved_cents===100);
  r=await api('/ping');check('ping实例时区与当前时间',!!r.data.timezone&&/^\d{4}-\d{2}-\d{2} /.test(r.data.server_time));
  // Browser forms explicitly opt into a current save clock. Bearer/AI defaults
  // stay unknown, including callers sending a stray browser mode field.

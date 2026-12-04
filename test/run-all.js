@@ -48,6 +48,7 @@ const SUITES = [
   'verify-ai-ask.js',
   'verify-ai-inputs.js',
   'verify-minimal.js',
+  'verify-project-optimizations.js',
 ];
 
 function healthz(timeoutMs) {

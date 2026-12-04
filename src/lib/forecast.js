@@ -41,17 +41,20 @@ const dateStrOf = (ref) => `${ref.getFullYear()}-${pad(ref.getMonth() + 1)}-${pa
 const monthKeyOf = (ref) => `${ref.getFullYear()}-${pad(ref.getMonth() + 1)}`;
 const daysInMonthOf = (ref) => new Date(ref.getFullYear(), ref.getMonth() + 1, 0).getDate();
 
+/** 单笔支出净额：抵扣关联退款（refund_of_id），避免已退货大件扭曲预测 */
+const NET_EXPENSE_EXPR = `MAX(0, t.amount_base_cents - COALESCE((SELECT SUM(rf.amount_base_cents) FROM transactions rf WHERE rf.ledger_id = t.ledger_id AND rf.refund_of_id = t.id AND rf.deleted_at IS NULL AND rf.status = 'cleared'), 0))`;
+
 /**
  * 本月已发生支出（含固定扣费拆分）
  * @returns {{spent:number, fixed:number}} 分；fixed = 系统自动入账的订阅扣费与周期账单
  */
 function spentOfMonth(ledgerId, month) {
   const r = get(
-    `SELECT COALESCE(SUM(amount_base_cents),0) AS spent,
-            COALESCE(SUM(CASE WHEN source IN ('subscription','recurring') THEN amount_base_cents ELSE 0 END),0) AS fixed
-     FROM transactions
-     WHERE ledger_id = ? AND deleted_at IS NULL AND txn_date BETWEEN ? AND ?
-       AND type IN (${EXPENSE_TYPES.map(() => '?').join(',')})`,
+    `SELECT COALESCE(SUM(${NET_EXPENSE_EXPR}),0) AS spent,
+            COALESCE(SUM(CASE WHEN t.source IN ('subscription','recurring') THEN ${NET_EXPENSE_EXPR} ELSE 0 END),0) AS fixed
+     FROM transactions t
+     WHERE t.ledger_id = ? AND t.deleted_at IS NULL AND t.txn_date BETWEEN ? AND ?
+       AND t.type IN (${EXPENSE_TYPES.map(() => '?').join(',')})`,
     ledgerId, `${month}-01`, `${month}-31`, ...EXPENSE_TYPES
   );
   return { spent: Number(r?.spent || 0), fixed: Number(r?.fixed || 0) };
@@ -79,12 +82,12 @@ function medianOf(arr) {
  */
 function lumpyOfMonth(ledgerId, month) {
   const rows = all(
-    `SELECT id, category_id, amount_base_cents AS amt, no_rhythm FROM transactions
-     WHERE ledger_id = ? AND deleted_at IS NULL AND txn_date BETWEEN ? AND ?
-       AND type IN (${EXPENSE_TYPES.map(() => '?').join(',')})
-       AND (source IS NULL OR source NOT IN ('subscription','recurring'))`,
+    `SELECT t.id, t.category_id, ${NET_EXPENSE_EXPR} AS amt, t.no_rhythm FROM transactions t
+     WHERE t.ledger_id = ? AND t.deleted_at IS NULL AND t.txn_date BETWEEN ? AND ?
+       AND t.type IN (${EXPENSE_TYPES.map(() => '?').join(',')})
+       AND (t.source IS NULL OR t.source NOT IN ('subscription','recurring'))`,
     ledgerId, `${month}-01`, `${month}-31`, ...EXPENSE_TYPES
-  );
+  ).filter((r) => Number(r.amt) > 0);
   const marked = rows.filter((r) => Number(r.no_rhythm) === 1);
   const lumpy = [...marked];
   let threshold = LUMPY_FLOOR_CENTS;
@@ -136,16 +139,16 @@ function lumpyOfMonth(ledgerId, month) {
 function lumpyInScope(b, ids, range) {
   if (!ids.length) return { cents: 0, count: 0 };
   const params = [b.ledger_id, range.start, range.end, ...ids];
-  let sql = `SELECT COALESCE(SUM(amount_base_cents),0) AS s, COUNT(*) AS c FROM transactions
-             WHERE ledger_id = ? AND deleted_at IS NULL AND txn_date BETWEEN ? AND ?
-               AND id IN (${ids.map(() => '?').join(',')})
-               AND type IN (${EXPENSE_TYPES.map(() => '?').join(',')})`;
+  let sql = `SELECT COALESCE(SUM(${NET_EXPENSE_EXPR}),0) AS s, SUM(CASE WHEN ${NET_EXPENSE_EXPR} > 0 THEN 1 ELSE 0 END) AS c FROM transactions t
+             WHERE t.ledger_id = ? AND t.deleted_at IS NULL AND t.txn_date BETWEEN ? AND ?
+               AND t.id IN (${ids.map(() => '?').join(',')})
+               AND t.type IN (${EXPENSE_TYPES.map(() => '?').join(',')})`;
   params.push(...EXPENSE_TYPES);
   if (b.scope === 'category' && b.category_id) {
-    sql += ' AND (category_id = ? OR category_id IN (SELECT id FROM categories WHERE parent_id = ?))';
+    sql += ' AND (t.category_id = ? OR t.category_id IN (SELECT id FROM categories WHERE parent_id = ?))';
     params.push(b.category_id, b.category_id);
   } else if (b.scope === 'account' && b.account_id) {
-    sql += ' AND account_id = ?';
+    sql += ' AND t.account_id = ?';
     params.push(b.account_id);
   }
   const r = get(sql, ...params);

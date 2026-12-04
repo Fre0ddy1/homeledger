@@ -49,7 +49,7 @@ description: 家账簿（HomeLedger）记账、亲友借钱、贷款与信用卡
 
 普通收支不得选 loan/receivable/payable 账户；信用卡（`credit`）与消费信用（`credit_line`，如花呗/京东白条/美团月付/抖音月付/微信分付）均可用于消费、退款等日常收支。普通转账两端不得选 credit/credit_line/loan/receivable/payable，信用卡、消费信用及贷款还款统一用金融还款 API（含随借随还 `billing_mode: "revolving"`）。先读 GET /accounts 的 transaction_types 选择账户；被拒绝时不换成普通支出或伪造来源重试。
 
-余额调整、储蓄目标实际入账（`create_txn=true`）和批量报销等现有资金接口也可传`date/time`；只有计划/进度登记时不填实际时刻。返回交易时间是资金发生依据，关联已有来源时以公共服务的来源保护为准。
+余额调整、储蓄目标实际入账（`create_txn=true`，从 `from_account_id` 转入 `to_account_id`/目标储存账户 `type:"transfer"`，计入资金流「储蓄存入/取出」而不计消费支出）和批量报销等现有资金接口也可传`date/time`；只有计划/进度登记时不填实际时刻。返回交易时间是资金发生依据，关联已有来源时以公共服务的来源保护为准。
 
 修改已有交易或金融付款时，日期不能清除：明确传空串或null日期会被拒绝，省略日期才保留原发生日。时刻可按上述规则独立清除。
 
@@ -148,7 +148,7 @@ curl -sS "$HOMELEDGER_URL/api/open/transactions/recent?limit=10" -H "Authorizati
 
 | 接口 | 用途 |
 | --- | --- |
-| `GET /api/open/transactions?type=&kind=&category_id=&account_id=&month=&from=&to=&q=&sort=&page=&page_size=` | 明细筛选（支持关键词、时间区间、分页，含每笔发生日期/时刻、录入时间、金额/分类/两端账户类型/标签/截图/退款进度 `refunded_cents`） |
+| `GET /api/open/transactions?type=&kind=&category_id=&account_id=&month=&from=&to=&min=&max=&q=&sort=&page=&page_size=` | 明细筛选（支持关键词、时间区间、金额区间 `min/max` 或 `min_cents/max_cents`、分页，含每笔发生日期/时刻、录入时间、金额/分类/两端账户类型/标签/截图/退款进度 `refunded_cents`） |
 | `GET /api/open/transactions/:id` | 单笔详情（含实际时间/录入时间、两端账户类型、分账、截图及退款元数据 `refunded_cents/refundable_cents/can_refund/refunds/refund_of`） |
 | `GET /api/open/summary?from=&to=` | 区间收入/支出/结余 |
 | `GET /api/open/reports/categories?kind=expense&from=&to=` | 分类构成（`top=分类名` 下钻二级） |
@@ -174,9 +174,9 @@ curl -sS "$HOMELEDGER_URL/api/open/transactions/recent?limit=10" -H "Authorizati
 | `POST /api/open/debts`（`create_txn:true` 同时记借出/借入流水）/ `:id/settle`（收还款，缺省金额=全部余额）/ `:id/delete` / `:id/restore` / `:id/link` | 借钱台账（完整参数见金融参考） |
 | `POST /api/open/budgets` / `:id` / `:id/toggle` / `:id/delete` | 预算管理 |
 | `POST /api/open/notifications/rules/daily` / `/rules/cards/:id` | 账本管理员保存当天消费预警（`budget_cents`、`alert_pct`、`enabled`、`scope`、`timezone`）或信用卡提醒（`closing_days`、`repayment_days`、`send_time`、`timezone`）。个人推送渠道及凭据在网页设置管理 |
-| `POST /api/open/goals` / `:id/deposit`（`amount` 负数为取出；`create_txn:true` 记流水）/ `:id/delete` | 储蓄目标 |
+| `POST /api/open/goals` / `:id/deposit`（`amount` 负数为取出；`create_txn:true` 须传不同 `from_account_id` 与 `to_account_id`/目标已绑定账户，生成双账户 `transfer` 流水计入资金流出/流入而不计消费）/ `:id/delete` | 储蓄目标 |
 | `POST /api/open/subscriptions` / `:id` / `:id/charge` / `:id/skip` / `:id/toggle` / `:id/cancel` / `:id/delete` | 订阅扣费全生命周期 |
-| `POST /api/open/recurring` / `:id/run` / `:id/toggle` / `:id/delete` | 定期记账（`auto_post:true` 到期自动记账；执行须传`scheduled_date=next_run_at`，重试复用同一期日期） |
+| `POST /api/open/recurring` / `:id`（编辑规则并保留历史执行记录）/ `:id/run` / `:id/toggle` / `:id/delete` | 定期记账（`auto_post:true` 到期自动记账；执行须传`scheduled_date=next_run_at`，重试复用同一期日期） |
 
 ### 站点设置（仅站点管理员令牌）
 

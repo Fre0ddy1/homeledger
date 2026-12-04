@@ -81,6 +81,22 @@ router.get('/', auth.requireLogin, (req, res) => {
   const ledger = res.locals.ledger;
   if (!ledger) return res.redirect('/');
   const ledgerId = Number(ledger.id);
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  let from = DATE_RE.test(String(req.query.from || '')) ? String(req.query.from) : '';
+  let to = DATE_RE.test(String(req.query.to || '')) ? String(req.query.to) : '';
+  if (from && to && from > to) [from, to] = [to, from];
+  let minStr = req.query.min ? String(req.query.min).trim() : '';
+  let maxStr = req.query.max ? String(req.query.max).trim() : '';
+  let minCents = minStr ? u.parseAmountToCents(minStr) : null;
+  let maxCents = maxStr ? u.parseAmountToCents(maxStr) : null;
+  if (minCents && minCents < 0) minCents = Math.abs(minCents);
+  if (maxCents && maxCents < 0) maxCents = Math.abs(maxCents);
+  if (!minCents) { minCents = null; minStr = ''; }
+  if (!maxCents) { maxCents = null; maxStr = ''; }
+  if (minCents && maxCents && minCents > maxCents) {
+    [minCents, maxCents] = [maxCents, minCents];
+    [minStr, maxStr] = [maxStr, minStr];
+  }
   const f = {
     type: req.query.type || '',
     kind: req.query.kind || '',
@@ -92,9 +108,13 @@ router.get('/', auth.requireLogin, (req, res) => {
     source: req.query.source || '',
     advanceRelated: req.query.advance_related === '1' ? '1' : '',
     hasRefund: req.query.has_refund === '1' ? '1' : '',
-    month: req.query.month || '',
-    from: req.query.from || '',
-    to: req.query.to || '',
+    month: (from || to) ? '' : (/^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? String(req.query.month) : ''),
+    from,
+    to,
+    min: minStr,
+    max: maxStr,
+    minCents,
+    maxCents,
     keyword: req.query.q || '',
     reimbursable: req.query.reimbursable || '',
     sort: req.query.sort || 'date_desc',

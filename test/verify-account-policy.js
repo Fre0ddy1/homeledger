@@ -71,12 +71,13 @@ let cookie='';async function page(path,form){const r=await fetch('http://127.0.0
    db.get('SELECT COUNT(*) AS c FROM transactions WHERE ledger_id=?',lid).c===txnCountBefore);
  await page('/goals',{_csrf:goalCsrf,name:'绑定账户目标',target_amount:'2.00',account_id:String(cash)});
  const accGoal=db.get("SELECT * FROM goals WHERE ledger_id=? AND name='绑定账户目标' ORDER BY id DESC",lid);
- const okDep=await page('/goals/'+accGoal.id+'/deposit',{_csrf:goalCsrf,amount:'2.00',create_txn:'1'});
- const okWith=await page('/goals/'+accGoal.id+'/deposit',{_csrf:goalCsrf,amount:'-0.50',create_txn:'1'});
- const goalTxns=db.all("SELECT type,amount_cents,account_id FROM transactions WHERE ledger_id=? AND note LIKE '储蓄目标「绑定账户目标」%' ORDER BY id",lid);
+ const okDep=await page('/goals/'+accGoal.id+'/deposit',{_csrf:goalCsrf,amount:'2.00',create_txn:'1',from_account_id:String(bank)});
+ const okWith=await page('/goals/'+accGoal.id+'/deposit',{_csrf:goalCsrf,amount:'-0.50',create_txn:'1',from_account_id:String(bank)});
+ const goalTxns=db.all("SELECT type,amount_cents,account_id,to_account_id,source FROM transactions WHERE ledger_id=? AND note LIKE '储蓄目标「绑定账户目标」%' ORDER BY id",lid);
  check('储蓄目标绑定有效账户可同步存入达成并支持取出',
    okDep.status===302&&okWith.status===302&&db.get('SELECT saved_cents,status FROM goals WHERE id=?',accGoal.id).saved_cents===150&&
-   goalTxns.length===2&&goalTxns[0].type==='expense'&&goalTxns[0].amount_cents===200&&goalTxns[1].type==='income'&&goalTxns[1].amount_cents===50&&
+   goalTxns.length===2&&goalTxns[0].type==='transfer'&&goalTxns[0].source==='goal'&&goalTxns[0].account_id===bank&&goalTxns[0].to_account_id===cash&&goalTxns[0].amount_cents===200&&
+   goalTxns[1].type==='transfer'&&goalTxns[1].source==='goal_withdraw'&&goalTxns[1].account_id===cash&&goalTxns[1].to_account_id===bank&&goalTxns[1].amount_cents===50&&
    db.get("SELECT COUNT(*) AS c FROM notifications WHERE event_type='goal_reached'").c>notifCountBefore);
  console.log(`\n${pass} 通过 / ${fail} 失败`);process.exitCode=fail?1:0;
 })().catch(e=>{console.error(e);process.exitCode=1;});

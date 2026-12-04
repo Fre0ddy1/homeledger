@@ -85,21 +85,26 @@ function runDueRecurring(today = todayStr()) {
 
 /* -------------------------------- 预算预警 -------------------------------- */
 
+/** 支出口径单笔净额：自动抵扣关联退款（refund_of_id），避免已退货商品虚高预算/日预警 */
+const NET_EXPENSE_EXPR = `MAX(0, t.amount_base_cents - COALESCE((SELECT SUM(rf.amount_base_cents) FROM transactions rf WHERE rf.ledger_id = t.ledger_id AND rf.refund_of_id = t.id AND rf.deleted_at IS NULL AND rf.status = 'cleared'), 0))`;
+
 /** 计算某预算在指定月的已用金额（分） */
 function budgetUsed(b, month) {
   const start = `${month}-01`;
   const end = `${month}-31`;
   const params = [b.ledger_id, start, end];
-  let sql = `SELECT COALESCE(SUM(amount_base_cents),0) AS s FROM transactions
-             WHERE ledger_id = ? AND deleted_at IS NULL AND txn_date >= ? AND txn_date <= ?`;
-  const typeCond = b.trigger_type === 'income' ? "AND type IN ('income')" : "AND type IN ('expense','fee')";
+  const isInc = b.trigger_type === 'income';
+  const amtExpr = isInc ? 't.amount_base_cents' : NET_EXPENSE_EXPR;
+  let sql = `SELECT COALESCE(SUM(${amtExpr}),0) AS s FROM transactions t
+             WHERE t.ledger_id = ? AND t.deleted_at IS NULL AND t.txn_date >= ? AND t.txn_date <= ?`;
+  const typeCond = isInc ? "AND t.type IN ('income')" : "AND t.type IN ('expense','fee')";
   sql += ` ${typeCond}`;
   if (b.scope === 'category' && b.category_id) {
-    sql += ' AND (category_id = ? OR category_id IN (SELECT id FROM categories WHERE parent_id = ?))';
+    sql += ' AND (t.category_id = ? OR t.category_id IN (SELECT id FROM categories WHERE parent_id = ?))';
     params.push(b.category_id, b.category_id);
   }
   if (b.scope === 'account' && b.account_id) {
-    sql += ' AND account_id = ?';
+    sql += ' AND t.account_id = ?';
     params.push(b.account_id);
   }
   const r = get(sql, ...params);
@@ -135,18 +140,20 @@ function budgetPeriodRange(b, ref = new Date()) {
 
 function budgetUsedInRange(b, start, end, { fixedOnly = false, clearedOnly = false } = {}) {
   const params = [b.ledger_id, start, end];
-  const typeCond = b.trigger_type === 'income' ? "AND type IN ('income')" : "AND type IN ('expense','fee')";
+  const isInc = b.trigger_type === 'income';
+  const amtExpr = isInc ? 't.amount_base_cents' : NET_EXPENSE_EXPR;
+  const typeCond = isInc ? "AND t.type IN ('income')" : "AND t.type IN ('expense','fee')";
   // fixedOnly：只统计系统自动入账的固定扣费（订阅扣费/周期账单），供月末预测拆日常节奏用
-  const fixedCond = fixedOnly ? "AND source IN ('subscription','recurring')" : '';
-  let sql = `SELECT COALESCE(SUM(amount_base_cents),0) AS s FROM transactions
-             WHERE ledger_id = ? AND deleted_at IS NULL AND txn_date BETWEEN ? AND ? ${typeCond} ${fixedCond}
-             ${clearedOnly ? "AND status = 'cleared'" : ''}`;
+  const fixedCond = fixedOnly ? "AND t.source IN ('subscription','recurring')" : '';
+  let sql = `SELECT COALESCE(SUM(${amtExpr}),0) AS s FROM transactions t
+             WHERE t.ledger_id = ? AND t.deleted_at IS NULL AND t.txn_date BETWEEN ? AND ? ${typeCond} ${fixedCond}
+             ${clearedOnly ? "AND t.status = 'cleared'" : ''}`;
   if (b.scope === 'category' && b.category_id) {
-    sql += ' AND (category_id = ? OR category_id IN (SELECT id FROM categories WHERE parent_id = ?))';
+    sql += ' AND (t.category_id = ? OR t.category_id IN (SELECT id FROM categories WHERE parent_id = ?))';
     params.push(b.category_id, b.category_id);
   }
   if (b.scope === 'account' && b.account_id) {
-    sql += ' AND account_id = ?';
+    sql += ' AND t.account_id = ?';
     params.push(b.account_id);
   }
   return Number(get(sql, ...params)?.s || 0);
@@ -171,15 +178,17 @@ function budgetSuggestion(o, ref = new Date()) {
 
   // 有记录的月份数 + 近 6 月/近 3 月合计，一次查询按月分组
   const params = [o.ledger_id, `${months[5]}-01`, `${months[0]}-31`];
-  const typeCond = scope.trigger_type === 'income' ? "AND type IN ('income')" : "AND type IN ('expense','fee')";
-  let sql = `SELECT strftime('%Y-%m', txn_date) AS mo, SUM(amount_base_cents) AS s, COUNT(*) AS c
-             FROM transactions WHERE ledger_id = ? AND deleted_at IS NULL AND txn_date BETWEEN ? AND ? ${typeCond}`;
+  const isInc = scope.trigger_type === 'income';
+  const amtExpr = isInc ? 't.amount_base_cents' : NET_EXPENSE_EXPR;
+  const typeCond = isInc ? "AND t.type IN ('income')" : "AND t.type IN ('expense','fee')";
+  let sql = `SELECT strftime('%Y-%m', t.txn_date) AS mo, SUM(${amtExpr}) AS s, SUM(CASE WHEN ${amtExpr} > 0 THEN 1 ELSE 0 END) AS c
+             FROM transactions t WHERE t.ledger_id = ? AND t.deleted_at IS NULL AND t.txn_date BETWEEN ? AND ? ${typeCond}`;
   if (scope.scope === 'category' && scope.category_id) {
-    sql += ' AND (category_id = ? OR category_id IN (SELECT id FROM categories WHERE parent_id = ?))';
+    sql += ' AND (t.category_id = ? OR t.category_id IN (SELECT id FROM categories WHERE parent_id = ?))';
     params.push(scope.category_id, scope.category_id);
   }
   if (scope.scope === 'account' && scope.account_id) {
-    sql += ' AND account_id = ?';
+    sql += ' AND t.account_id = ?';
     params.push(scope.account_id);
   }
   sql += ' GROUP BY mo';

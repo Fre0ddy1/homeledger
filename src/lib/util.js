@@ -295,6 +295,44 @@ function safeExternalUrl(v) {
   return /^https?:\/\/\S+$/i.test(s) ? s.slice(0, 500) : null;
 }
 
+/** 统一账户品牌徽标（账户卡面、账单侧栏、流水列表共用） */
+function accountBrand(accOrName, optType) {
+  const a = typeof accOrName === 'object' && accOrName !== null
+    ? accOrName
+    : { name: accOrName, type: optType };
+  const name = String(a.name || '');
+  const full = name + String(a.institution || '');
+  const type = String(a.type || '');
+  let brandClass = 'brand-liquid';
+  if (/花呗/.test(full)) brandClass = 'brand-huabei';
+  else if (/白条/.test(full)) brandClass = 'brand-baitiao';
+  else if (/分付/.test(full)) brandClass = 'brand-fenfu';
+  else if (/美团月付/.test(full)) brandClass = 'brand-meituan';
+  else if (/抖音月付/.test(full)) brandClass = 'brand-douyin';
+  else if (type === 'credit') brandClass = 'brand-credit';
+
+  let badgeClass = 'bg-neutral';
+  let ch = name.slice(0, 1) || '账';
+  if (/花呗/.test(name)) { badgeClass = 'bg-huabei'; ch = '花'; }
+  else if (/白条/.test(name)) { badgeClass = 'bg-baitiao'; ch = '白'; }
+  else if (/分付/.test(name)) { badgeClass = 'bg-fenfu'; ch = '分'; }
+  else if (/美团月付/.test(name)) { badgeClass = 'bg-meituan'; ch = '美'; }
+  else if (/抖音月付/.test(name)) { badgeClass = 'bg-douyin'; ch = '抖'; }
+  else if (type === 'credit') { badgeClass = 'bg-card'; ch = '信'; }
+  else if (type === 'credit_line') { badgeClass = 'bg-huabei'; ch = '用'; }
+  else if (type === 'virtual') { badgeClass = 'bg-alipay'; ch = /微信/.test(name) ? '微' : '支'; }
+  else if (type === 'debit') { badgeClass = 'bg-bank'; ch = '银'; }
+
+  const squircleChar = /花呗/.test(name) ? '花'
+    : /白条/.test(name) ? '白'
+    : /分付/.test(name) ? '分'
+    : /美团月付/.test(name) ? '美'
+    : /抖音月付/.test(name) ? '抖'
+    : (a.icon || '💳');
+
+  return { brandClass, badgeClass, cls: badgeClass, ch, char: ch, squircleChar };
+}
+
 
 module.exports = {
   currencySymbol, fmtAmount, money, signedMoney, compactMoney, parseAmountToCents,
@@ -303,5 +341,6 @@ module.exports = {
   monthLabel, monthShort, lastMonths, monthDays, firstWeekday,
   pct, clamp, esc, truncate, colorFor, initials, uid, toBase, barPct,
   auditAction, auditTarget, auditDetail, avatarUrl, jsonForScript, safeColor, safeExternalUrl,
+  accountBrand,
   PALETTE,
 };

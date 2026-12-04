@@ -96,7 +96,7 @@ POST /transactions 及编辑、订阅、定期规则会在服务端检查，不�
 
 ## 定期记账边界与幂等
 
-`GET /recurring`读取next_run_at及规则；`POST /recurring`传name、items（type为income/expense/fee/transfer）、frequency、interval_n、day_of_month、next_run_at、auto_post。transfer须有account_id/to_account_id。不在这里建立第二份贷款或信用卡还款计划。首次日期须是真实ISO日期。
+`GET /recurring`读取next_run_at及规则；`POST /recurring`传name、items（type为income/expense/fee/transfer）、frequency、interval_n、day_of_month、next_run_at、auto_post。`POST /recurring/:id`可更新上述规则字段并保留历史执行记录。transfer须有account_id/to_account_id。不在这里建立第二份贷款或信用卡还款计划。首次日期须是真实ISO日期。
 
 `POST /recurring/:id/run`必须传`scheduled_date`等于读取到的next_run_at；可选date作为实际记账日。以规则ID+scheduled_date唯一执行，返回run_id/txn_ids/next_run_at，超时重试复用原scheduled_date。不要重新读新日期作为同次重试。`GET /recurring/:id/runs`查询执行记录；已软删除的执行流水不会因重复执行复活。
 
@@ -117,7 +117,7 @@ POST /transactions 及编辑、订阅、定期规则会在服务端检查，不�
 - GET /summary?basis=cashflow&from=&to=：顶层按资金流汇总，另有consumption及cashflow两个明确对象；原/summary缺省仍为consumption以保持已有调用语义。务必显式传basis，不根据数值猜测口径。
 - GET /reports/categories?basis=cashflow及/reports/trend?basis=cashflow支持同口径；缺省仍为consumption。资金流分组不是收支分类ID，不拿它创建分类或传category_id。
 
-资金账户限定cash/debit/virtual/prepaid。内部互转抵销；借入/放款/收回借款等入账为流入，还本/借出/转入投资等为流出；信用卡消费计消费，实际还款计资金流，不能把两套金额相加当支出。待确认流水与余额调整不算实际资金流，期初余额也不是本期入账。金额和分组取服务端SQL结果，模型不加总。
+资金账户限定cash/debit/virtual/prepaid。内部互转抵销；储蓄目标存入（`source="goal"`）从流动账户转入储存账户计为「储蓄存入」资金流出（不计消费支出），取出（`source="goal_withdraw"`）回流流动账户计为「储蓄取出」资金流入；借入/放款/收回借款等入账为流入，还本/借出/转入投资等为流出；信用卡消费计消费，实际还款计资金流，不能把两套金额相加当支出。待确认流水与余额调整不算实际资金流，期初余额也不是本期入账。金额和分组取服务端SQL结果，模型不加总。
 
 ### 资金流分析与历史趋势（2026-11-12）
 

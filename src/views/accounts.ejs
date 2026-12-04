@@ -4,25 +4,8 @@
   const assetPct = Math.round((Number(overview.assets || 0) / totalAbs) * 1000) / 10;
   const liabPct = Math.max(0, Math.round((100 - assetPct) * 10) / 10);
   const debtRatio = Number(overview.assets || 0) > 0 ? Math.round((Number(overview.liabilities || 0) / Number(overview.assets || 0)) * 1000) / 10 : 0;
-  const brandClass = function(a) {
-    const n = String(a.name || '') + String(a.institution || '');
-    if (/花呗/.test(n)) return 'brand-huabei';
-    if (/白条/.test(n)) return 'brand-baitiao';
-    if (/分付/.test(n)) return 'brand-fenfu';
-    if (/美团月付/.test(n)) return 'brand-meituan';
-    if (/抖音月付/.test(n)) return 'brand-douyin';
-    if (a.type === 'credit') return 'brand-credit';
-    return 'brand-liquid';
-  };
-  const squircleChar = function(a) {
-    const n = String(a.name || '');
-    if (/花呗/.test(n)) return '花';
-    if (/白条/.test(n)) return '白';
-    if (/分付/.test(n)) return '分';
-    if (/美团月付/.test(n)) return '美';
-    if (/抖音月付/.test(n)) return '抖';
-    return a.icon || '💳';
-  };
+  const brandClass = function(a) { return helpers.accountBrand(a).brandClass; };
+  const squircleChar = function(a) { return helpers.accountBrand(a).squircleChar; };
   const firstAcc = ACCOUNT_TYPES.map(function(tp){ return groups[tp.key] && groups[tp.key][0]; }).find(Boolean) || accounts[0] || null;
   const liquidCount = (groups.cash?.length || 0) + (groups.debit?.length || 0) + (groups.virtual?.length || 0) + (groups.prepaid?.length || 0);
   const otherCount = (groups.investment?.length || 0) + (groups.receivable?.length || 0) + (groups.payable?.length || 0) + (groups.loan?.length || 0) + (groups.other?.length || 0);

@@ -548,6 +548,12 @@ if (migrated.length) console.log(`[db] 已补齐字段：${migrated.join('、')}
 db.exec('CREATE INDEX IF NOT EXISTS idx_txn_subscription ON transactions(subscription_id);');
 require('./lib/finance-schema').ensure(db,ensureColumn);
 require('./lib/advance-schema').ensure(db);
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_txn_refund_of ON transactions(ledger_id, refund_of_id);
+  CREATE INDEX IF NOT EXISTS idx_txn_account ON transactions(ledger_id, account_id);
+  CREATE INDEX IF NOT EXISTS idx_txn_to_account ON transactions(ledger_id, to_account_id);
+  CREATE INDEX IF NOT EXISTS idx_tt_tag ON transaction_tags(tag_id);
+`);
 }
 ensureCoreSchema();
 

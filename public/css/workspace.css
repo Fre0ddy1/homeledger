@@ -115,7 +115,7 @@ body { background: var(--bg); background-attachment: scroll; letter-spacing: -.0
 [data-page="home"] .page-body:not(:has(.dashboard-grid)) { max-width: 960px; }
 [data-page="reports"] { --page-width: none; }
 [data-page="calendar"], [data-page="budgets"], [data-page="goals"], [data-page="debts"], [data-page="members"] { --page-width: none; }
-[data-page="recurring"], [data-page="subscriptions"], [data-page="ai"], [data-page="search"] { --page-width: none; }
+[data-page="recurring"], [data-page="subscriptions"], [data-page="ai"] { --page-width: none; }
 [data-page="settings"] { --page-width:1180px; }
 [data-page="settings"]:has(#admin:not(.hidden)) { --page-width:none; }
 [data-page="settings"] .page-body > #admin > .card { max-width:none; }
@@ -589,11 +589,13 @@ body:has(.entry-actionbar) .ai-fab { bottom:112px; }
 }
 
 /* Unified Card Disclosure Header (replaces bare <details><summary> arrows) */
-.v4-disclosure { border: 1px solid var(--border); border-radius: 18px; background: var(--card-2); overflow: hidden; }
+.v4-disclosure { border: 1px solid var(--border); border-radius: 18px; background: var(--card-2); overflow: visible; position: relative; }
+.v4-disclosure[open] { z-index: 25; }
 .v4-disclosure > summary {
   list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 12px 16px; font-weight: 600; font-size: 13.5px; color: var(--text);
+  padding: 12px 16px; font-weight: 600; font-size: 13.5px; color: var(--text); border-radius: 18px;
 }
+.v4-disclosure[open] > summary { border-radius: 18px 18px 0 0; }
 .v4-disclosure > summary::-webkit-details-marker { display: none; }
 .v4-disclosure > summary::after {
   content: '展开'; font-size: 12px; font-weight: 550; color: var(--primary);
@@ -856,6 +858,7 @@ body:has(.entry-actionbar) .ai-fab { bottom:112px; }
 .txn-density-pills { background: var(--card-2); border: 1px solid var(--border); padding: 3px; }
 .txn-density-pills .acc-filter-btn { padding: 4px 10px; font-size: 11.5px; }
 .txn-chip-sep { width: 1px; height: 18px; background: var(--border); margin: 0 3px; }
+.txn-filter-shell { position: relative; z-index: 25; overflow: visible; }
 .txn-filter-shell .txn-mobile-chips { margin-bottom: 10px; }
 .v4-disclosure.transaction-filters > summary { padding: 10px 14px; color: var(--text); font-size: 13px; }
 .v4-disclosure.transaction-filters > summary::after { content: '展开'; font-size: 11.5px; }
@@ -911,18 +914,23 @@ body:has(.entry-actionbar) .ai-fab { bottom:112px; }
   background: var(--primary-soft); outline: none;
   box-shadow: inset 3px 0 0 var(--primary);
 }
-/* Compact stacked sub-metadata on narrow screens (< 740px container width) */
+/* Compact stacked sub-metadata on narrow/laptop screens (< 820px container width) */
 .transactions-primary .txn.txn-tabular {
   display: grid;
-  grid-template-columns: 20px 36px minmax(0, 1fr) minmax(84px, auto) 68px;
+  grid-template-columns: 20px 36px minmax(0, 1fr) minmax(88px, auto) minmax(76px, auto);
   gap: 4px 10px;
   align-items: center;
 }
 .transactions-primary .txn.txn-tabular:not(:has(> .bulk-item)) {
-  grid-template-columns: 0 36px minmax(0, 1fr) minmax(84px, auto) 68px;
+  grid-template-columns: 0 36px minmax(0, 1fr) minmax(88px, auto) minmax(76px, auto);
 }
 .transactions-primary .txn.txn-tabular:not(:has(> .txn-act)) {
-  grid-template-columns: 0 36px minmax(0, 1fr) minmax(84px, auto) 0;
+  grid-template-columns: 0 36px minmax(0, 1fr) minmax(88px, auto) 0;
+}
+@media (min-width: 821px) and (pointer: fine) {
+  .transactions-primary .txn-act .btn-sm:has(> svg:only-child) {
+    width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 9px; flex: 0 0 32px;
+  }
 }
 .transactions-primary .txn.txn-tabular > .bulk-item { grid-column: 1; grid-row: 1 / span 2; align-self: center; }
 .transactions-primary .txn.txn-tabular > .txn-ico { grid-column: 2; grid-row: 1 / span 2; align-self: start; margin-top: 2px; }
@@ -956,36 +964,36 @@ body:has(.entry-actionbar) .ai-fab { bottom:112px; }
   padding: 10px 18px; background: var(--card-2); border-top: 1px solid var(--border);
 }
 
-/* Wide Tabular Mode activates smoothly whenever .transactions-primary >= 740px */
-@container txn-ledger (min-width: 740px) {
+/* Wide Tabular Mode activates smoothly whenever .transactions-primary >= 820px (min track sum 766px < 820px) */
+@container txn-ledger (min-width: 820px) {
   .txn-table-head {
     display: grid;
-    grid-template-columns: 20px 34px minmax(150px, 1.15fr) 164px minmax(150px, 1fr) 68px 100px 66px;
-    gap: 10px; align-items: center;
+    grid-template-columns: 20px 34px minmax(136px, 1.2fr) minmax(136px, 0.95fr) minmax(120px, 0.95fr) 64px minmax(92px, auto) 76px;
+    gap: 8px; align-items: center; padding-inline: 16px;
   }
   .txn-table-head:not(.has-bulk) {
-    grid-template-columns: 0 34px minmax(150px, 1.15fr) 164px minmax(150px, 1fr) 68px 100px 0;
+    grid-template-columns: 0 34px minmax(136px, 1.2fr) minmax(136px, 0.95fr) minmax(120px, 0.95fr) 64px minmax(92px, auto) 0;
   }
   .txn-th-chk { grid-column: 1; }
   .txn-th-main { grid-column: 2 / 4; }
   .txn-th-acct, .txn-th-tags, .txn-th-time, .txn-th-amt, .txn-th-act { display: block; }
   .transactions-primary .txn.txn-tabular {
     display: grid;
-    grid-template-columns: 20px 34px minmax(150px, 1.15fr) 164px minmax(150px, 1fr) 68px 100px 66px;
-    gap: 10px; align-items: center; padding: 11px 18px;
+    grid-template-columns: 20px 34px minmax(136px, 1.2fr) minmax(136px, 0.95fr) minmax(120px, 0.95fr) 64px minmax(92px, auto) 76px;
+    gap: 8px; align-items: center; padding: 11px 16px;
   }
   .transactions-primary .txn.txn-tabular:not(:has(> .bulk-item)) {
-    grid-template-columns: 0 34px minmax(150px, 1.15fr) 164px minmax(150px, 1fr) 68px 100px 66px;
+    grid-template-columns: 0 34px minmax(136px, 1.2fr) minmax(136px, 0.95fr) minmax(120px, 0.95fr) 64px minmax(92px, auto) 76px;
   }
   .transactions-primary .txn.txn-tabular:not(:has(> .txn-act)) {
-    grid-template-columns: 0 34px minmax(150px, 1.15fr) 164px minmax(150px, 1fr) 68px 100px 0;
+    grid-template-columns: 0 34px minmax(136px, 1.2fr) minmax(136px, 0.95fr) minmax(120px, 0.95fr) 64px minmax(92px, auto) 0;
   }
   .transactions-primary .txn.txn-tabular > .bulk-item { grid-column: 1; grid-row: 1; align-self: center; }
   .transactions-primary .txn.txn-tabular > .txn-ico { grid-column: 2; grid-row: 1; width: 34px; height: 34px; border-radius: 10px; margin-top: 0; align-self: center; }
   .transactions-primary .txn.txn-tabular > .txn-main { grid-column: 3; grid-row: 1; min-width: 0; }
   .transactions-primary .txn.txn-tabular > .txn-meta-band {
     grid-column: 4 / 7; grid-row: 1; margin-top: 0;
-    display: grid; grid-template-columns: 164px minmax(150px, 1fr) 68px; gap: 10px; align-items: center;
+    display: grid; grid-template-columns: minmax(136px, 0.95fr) minmax(120px, 0.95fr) 64px; grid-template-columns: subgrid; gap: 8px; align-items: center;
   }
   .transactions-primary .txn.txn-tabular > .txn-amt { grid-column: 7; grid-row: 1; text-align: right; }
   .transactions-primary .txn.txn-tabular > .txn-act { grid-column: 8; grid-row: 1; justify-content: flex-end; }
@@ -1033,4 +1041,18 @@ body:has(.entry-actionbar) .ai-fab { bottom:112px; }
   margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
 }
 .txn-bulk-time-row .field { margin: 0; }
+
+/* Mobile Minimal Home Upcoming Credit Due Strip */
+.m-credit-due {
+  margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.m-credit-due-head { display: flex; align-items: center; justify-content: space-between; }
+.m-credit-due-item {
+  display: flex; align-items: center; gap: 8px; padding: 7px 10px;
+  border-radius: 12px; background: var(--card-2); color: var(--text); font-size: 12.5px;
+  text-decoration: none; min-width: 0;
+}
+.m-credit-due-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.m-credit-due-item .amount { margin-left: auto; white-space: nowrap; font-size: 12.5px; }
 

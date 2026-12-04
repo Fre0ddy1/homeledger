@@ -1,3 +1,10 @@
+<% if (ledger && canWrite(ledger.role)) { %>
+<nav class="type-tabs mb16" aria-label="导入与备份切换" style="width:fit-content">
+  <a href="/import">账单导入</a>
+  <a class="active" href="/export">导出与备份</a>
+</nav>
+<% } %>
+
 <div class="task-columns"><div class="report-column"><div class="card">
     <div class="card-head"><h2>📤 导出账单（CSV）</h2></div>
     <p class="small muted mb12">导出为 UTF-8 CSV，包含独立的交易日期和时刻列。可用 Excel / WPS 打开，也可回导保留已知时刻。</p>

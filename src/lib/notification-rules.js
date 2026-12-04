@@ -30,7 +30,7 @@ function localClock(now, timeZone) {
 }
 
 function daysBetween(from, to) {
-  return (Date.parse(to) - Date.parse(from)) / 86400000;
+  return Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 }
 
 function int(value, min, max, error) {

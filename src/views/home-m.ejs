@@ -26,6 +26,21 @@
       <% } %>
     </div>
     <% } %>
+    <% if (typeof creditDueAccounts !== 'undefined' && creditDueAccounts && creditDueAccounts.length) { %>
+    <div class="m-credit-due">
+      <div class="m-credit-due-head">
+        <span class="tiny muted">近期信用待还</span>
+        <a class="tiny" href="/finance">信用中心 →</a>
+      </div>
+      <% creditDueAccounts.forEach(function(a){ %>
+      <a class="m-credit-due-item" href="/transactions/new?type=repayment&target=card:<%= a.id %>">
+        <span class="m-credit-due-name"><%= a.name %></span>
+        <span class="tiny muted"><%= a.billing_mode === 'revolving' ? '随借随还' : (a.days_until_due === 0 ? '今天到期' : a.days_until_due + '天后还') %></span>
+        <span class="amount expense">待还 <%= helpers.money(a.used_cents, a.currency) %></span>
+      </a>
+      <% }); %>
+    </div>
+    <% } %>
   </section>
 
   <!-- AI 捕获区：悬浮球的全屏形态（语音 / 拍账单 / 文字），先草稿后确认；

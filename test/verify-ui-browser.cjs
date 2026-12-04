@@ -14,7 +14,7 @@ execFileSync(process.execPath,['test/fixtures/finance-preview.cjs'],{cwd:root,en
 const server=spawn(process.execPath,['server.js'],{cwd:root,env:{...process.env,DATA_DIR:root+'/.tmp/data-ui-browser',PORT:'5113',HOST:'127.0.0.1',NODE_ENV:'test'},stdio:['ignore','pipe','pipe']});
 const serverReady=new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('QA服务器启动超时')),12000);server.stdout.on('data',buf=>{if(buf.toString().includes('家账簿 已启动')){clearTimeout(timer);resolve();}});server.once('exit',code=>{clearTimeout(timer);reject(new Error('QA服务器提前退出 '+code));});server.once('error',reject);});
 const financeIds=JSON.parse(execFileSync(process.execPath,['-e',"const d=require('./src/db');console.log(JSON.stringify({categoryEdits:d.all(\"SELECT id,category_id FROM transactions WHERE merchant LIKE '分类保留-%'\"),loan:d.get('SELECT id FROM finance_contracts ORDER BY id').id,card:d.get('SELECT account_id FROM credit_profiles ORDER BY account_id').account_id,bill:d.get('SELECT id FROM credit_statements WHERE confirmed_at IS NOT NULL ORDER BY id').id,payment:d.get('SELECT id FROM finance_payments ORDER BY id').id,debt:d.get(\"SELECT id FROM debts WHERE managed=1 ORDER BY id\").id}));"],{cwd:root,env:demoEnv,encoding:'utf8',stdio:['ignore','pipe','ignore']}));
-const routes=['/transactions/new?type=repayment','/?basis=consumption','/reports?basis=consumption','/finance','/finance/loans/'+financeIds.loan,'/finance/cards/'+financeIds.card,'/finance/statements/'+financeIds.bill,'/finance/payments/'+financeIds.payment,'/debts/'+financeIds.debt,'/','/transactions','/transactions/new','/calendar','/reports','/annual','/search','/accounts','/accounts/1','/budgets','/goals','/debts','/subscriptions','/recurring','/categories','/tags','/import','/export','/ledgers','/members','/notifications','/settings','/about','/ai','/attachments','/more','/not-found'];
+const routes=['/transactions/new?type=repayment','/?basis=consumption','/reports?basis=consumption','/finance','/finance/loans/'+financeIds.loan,'/finance/cards/'+financeIds.card,'/finance/statements/'+financeIds.bill,'/finance/payments/'+financeIds.payment,'/debts/'+financeIds.debt,'/','/transactions','/transactions/new','/calendar','/reports','/annual','/accounts','/accounts/1','/budgets','/goals','/debts','/subscriptions','/recurring','/categories','/tags','/import','/export','/ledgers','/members','/notifications','/settings','/about','/ai','/attachments','/more','/not-found'];
 (async()=>{
  let browser;
  try {
@@ -387,7 +387,39 @@ const routes=['/transactions/new?type=repayment','/?basis=consumption','/reports
   const refundMobileNoOverflow=await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1);
   await page.keyboard.press('Escape');
   const expenseRefund=detailButtonsUnified&&noBareDetails&&refundDesktopNoOverflow&&partialChipShown&&restBtnText==='一键退还余款'&&fullChipShown&&refundHiddenAfterFull&&revokeRestoredRefund&&refundMobileNoOverflow;
-  const interaction={borrowingTimes,transactionTimes,categorySorting,categoryIcons,categoryParentChanged,categoryEditPreserved,adaptiveWorkspace,foreignAmountNotCopied,entryStable,reportCalendarGrid,reportToolbarConsistent,controlFontsConsistent,transferFiltered,expenseCardRestored,recurringAccountFiltered,returnNavigation,financeLayout,menuClosed,focusReturned,rowFocusReturned,trapped,drawerClosed,resizedDrawerReleased,reduced,minimal,coarseTablet,zoom200,wideContentFills,ledgerMenuFits,dashboardGaps,compactLedger,advancedCollapsed,inlineDetails,inspectorFocusReturned,inspectorResizeReleased,mobileDetails,mobileOrder,inspectorControlsReachable,glassMaterial,categorySoftDeleted,categoryRestored,compactPageSize,categoryKindSync,categoryModalFocusReturned,categoryDropdownEscape,recurringClonedSelect,categoryNoJs,naturalCards,boundedPages,variantLayouts,darkLoginTheme,selectReopensAfterOutside};
+  // 专项浏览器验收：1) /transactions 高级筛选下拉菜单不被 .v4-disclosure 裁切；2) 小屏笔记本分辨率下悬浮编辑/删除按钮完整可见
+  await page.goto('http://127.0.0.1:5113/theme/light');
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto('http://127.0.0.1:5113/transactions');
+  await page.locator('.transaction-filters > summary').click();
+  await page.locator('.transaction-filters select[name="category_id"]').locator('..').locator('.hl-select-trigger').click();
+  const filterDropdownUnclipped=await page.evaluate(()=>{
+    const disc=document.querySelector('.transaction-filters');
+    const menu=document.querySelector('.transaction-filters .hl-select.open .hl-select-menu');
+    if(!disc||!menu)return false;
+    const dr=disc.getBoundingClientRect(),mr=menu.getBoundingClientRect();
+    return getComputedStyle(disc).overflow!=='hidden'&&mr.height>180&&mr.bottom>dr.bottom;
+  });
+  await page.keyboard.press('Escape');
+  await page.locator('.transaction-filters > summary').click();
+  const laptopActionChecks=[];
+  for(const [w,h] of [[1280,800],[1366,768],[1440,900],[1536,864]]){
+    await page.setViewportSize({width:w,height:h});
+    await page.waitForTimeout(60);
+    const firstTxn=page.locator('.transactions-primary .txn[data-txn-id]').first();
+    await firstTxn.hover();
+    const ok=await firstTxn.evaluate(row=>{
+      const card=document.getElementById('txnLedgerCard');
+      const editBtn=row.querySelector('a[aria-label="编辑"]');
+      const delBtn=row.querySelector('button[aria-label="删除"]');
+      if(!card||!editBtn||!delBtn)return false;
+      const cr=card.getBoundingClientRect(),er=editBtn.getBoundingClientRect(),dr=delBtn.getBoundingClientRect();
+      return document.documentElement.scrollWidth<=innerWidth+1&&er.width>=28&&dr.width>=28&&er.left>=cr.left&&dr.right<=cr.right-2&&dr.left>=er.right-1;
+    });
+    laptopActionChecks.push({w,h,ok});
+  }
+  const laptopTxnActionsVisible=laptopActionChecks.every(x=>x.ok);
+  const interaction={borrowingTimes,transactionTimes,categorySorting,categoryIcons,categoryParentChanged,categoryEditPreserved,adaptiveWorkspace,foreignAmountNotCopied,entryStable,reportCalendarGrid,reportToolbarConsistent,controlFontsConsistent,transferFiltered,expenseCardRestored,recurringAccountFiltered,returnNavigation,financeLayout,menuClosed,focusReturned,rowFocusReturned,trapped,drawerClosed,resizedDrawerReleased,reduced,minimal,coarseTablet,zoom200,wideContentFills,ledgerMenuFits,dashboardGaps,compactLedger,advancedCollapsed,inlineDetails,inspectorFocusReturned,inspectorResizeReleased,mobileDetails,mobileOrder,inspectorControlsReachable,glassMaterial,categorySoftDeleted,categoryRestored,compactPageSize,categoryKindSync,categoryModalFocusReturned,categoryDropdownEscape,recurringClonedSelect,categoryNoJs,naturalCards,boundedPages,variantLayouts,darkLoginTheme,selectReopensAfterOutside,filterDropdownUnclipped,laptopTxnActionsVisible};
   interaction.accountGroups=accountGroups;
   interaction.advances=advanceChecks.every(check=>check.pass);
   interaction.notifications=notificationChecks.every(check=>check.pass);

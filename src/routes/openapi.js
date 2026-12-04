@@ -347,6 +347,8 @@ router.get('/transactions', (req, res) => {
     month: /^\d{4}-\d{2}$/.test(String(q.month || '')) ? q.month : '',
     from: DATE_RE.test(String(q.from || '')) ? q.from : '',
     to: DATE_RE.test(String(q.to || '')) ? q.to : '',
+    minCents: q.min_cents != null && q.min_cents !== '' ? Math.abs(Math.round(Number(q.min_cents) || 0)) || null : (q.min ? Math.abs(cents(q.min)) || null : null),
+    maxCents: q.max_cents != null && q.max_cents !== '' ? Math.abs(Math.round(Number(q.max_cents) || 0)) || null : (q.max ? Math.abs(cents(q.max)) || null : null),
     keyword: q.q || q.keyword || '',
     reimbursable: q.reimbursable || '',
     sort: ['date_desc', 'date_asc', 'created_desc', 'created_asc', 'amount_desc', 'amount_asc'].includes(q.sort) ? q.sort : 'date_desc',
@@ -1111,11 +1113,18 @@ router.post('/goals', requireWrite, (req, res) => {
   const name = String(body.name || '').trim();
   const target = body.target_cents != null ? Math.abs(Math.round(Number(body.target_cents) || 0)) : Math.abs(cents(body.target_amount || body.target));
   if (!name || !target) return bad(res, 400, '请填写目标名称与目标金额');
+  let goalAccId = null;
+  if (body.account_id != null && body.account_id !== '') {
+    goalAccId = validAccountId(ledgerId, body.account_id);
+    if (!goalAccId) return bad(res, 400, '请选择当前账本的有效自有资产账户');
+    try { require('../lib/account-policy').validate(ledgerId, 'transfer', goalAccId, goalAccId); }
+    catch (e) { return bad(res, 400, e.message); }
+  }
   const info = run(
     'INSERT INTO goals (ledger_id, name, icon, target_cents, saved_cents, account_id, target_date, status, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
     ledgerId, name.slice(0, 30), String(body.icon || '🎯').slice(0, 8), target,
     body.saved_cents != null ? Math.round(Number(body.saved_cents) || 0) : (body.saved_amount ? cents(body.saved_amount) : 0),
-    validAccountId(ledgerId, body.account_id),
+    goalAccId,
     DATE_RE.test(String(body.target_date || '')) ? body.target_date : null, 'active',
     body.note ? String(body.note).slice(0, 200) : null, nowStr()
   );
@@ -1123,7 +1132,7 @@ router.post('/goals', requireWrite, (req, res) => {
   ok(res, { id: Number(info.lastInsertRowid) });
 });
 
-/** 存入 / 取出（amount 为负即取出）；create_txn=true 时同步记一笔流水（与进度更新同事务） */
+/** 存入 / 取出（amount 为负即取出）；create_txn=true 时同步记一笔双账户转账流水（计资金流出/流入，不计消费） */
 router.post('/goals/:id/deposit', requireWrite, (req, res) => {
   const { ledgerId, userId } = req.openAuth;
   const g = get('SELECT * FROM goals WHERE id = ? AND ledger_id = ?', Number(req.params.id), ledgerId);
@@ -1133,20 +1142,28 @@ router.post('/goals/:id/deposit', requireWrite, (req, res) => {
   if (!delta) return bad(res, 400, '请填写金额（取出请填负数）');
   const saved = Math.max(0, Number(g.saved_cents) + delta);
   const status = saved >= Number(g.target_cents) ? 'done' : 'active';
-  const accountId = validAccountId(ledgerId, body.account_id) || g.account_id;
+  const toAccountId = validAccountId(ledgerId, body.to_account_id) || validAccountId(ledgerId, g.account_id);
+  const fromAccountId = validAccountId(ledgerId, body.from_account_id ?? body.account_id);
   const { tx } = require('../db');
   let txnId = null;
   try { tx(() => {
-    run('UPDATE goals SET saved_cents = ?, status = ? WHERE id = ?', saved, status, g.id);
     if (body.create_txn) {
+      if (!fromAccountId || !toAccountId) throw new Error('同步生成转账流水需指定资金转出账户（from_account_id）与储存目标账户（to_account_id 或目标已绑定 account_id）');
+      if (fromAccountId === toAccountId) throw new Error('资金转出账户与储存目标账户不能相同');
+    }
+    const nextAccId = g.account_id || toAccountId || null;
+    run('UPDATE goals SET saved_cents = ?, status = ?, account_id = ? WHERE id = ?', saved, status, nextAccId, g.id);
+    if (body.create_txn) {
+      const isDeposit = delta > 0;
       txnId = txn.createTransaction(ledgerId, userId, {
-        type: delta > 0 ? 'expense' : 'income',
+        type: 'transfer',
         amount_cents: Math.abs(delta),
-        account_id: accountId,
+        account_id: isDeposit ? fromAccountId : toAccountId,
+        to_account_id: isDeposit ? toAccountId : fromAccountId,
         txn_date: txnTime.normalizeDate(body.date ?? body.txn_date, todayStr()),
         txn_time: txnTime.normalizeTime(Object.prototype.hasOwnProperty.call(body,'time') ? body.time : body.txn_time),
-        note: `储蓄目标「${g.name}」${delta > 0 ? '存入' : '取出'}`,
-        source: 'manual',
+        note: `储蓄目标「${g.name}」${isDeposit ? '存入' : '取出'}`,
+        source: isDeposit ? 'goal' : 'goal_withdraw',
       });
     }
   }); } catch(e) { return bad(res,400,e.message); }
@@ -1353,6 +1370,57 @@ function findRule(req, res) {
   if (!r) { bad(res, 404, '周期账单不存在'); return null; }
   return r;
 }
+
+/** 更新定期记账规则（保留历史执行记录） */
+router.post('/recurring/:id', requireWrite, (req, res) => {
+  const { ledgerId, userId } = req.openAuth;
+  const old = findRule(req, res);
+  if (!old) return;
+  const body = req.body || {};
+  const name = body.name !== undefined ? String(body.name || '').trim() : old.name;
+  if (!name) return bad(res, 400, '请填写账单名称');
+  let oldPayload = {};
+  try { oldPayload = JSON.parse(old.payload || '{}'); } catch { oldPayload = {}; }
+  let items = sch.ruleItems(old.payload);
+  if (Array.isArray(body.items) || body.amount != null || body.amount_cents != null) {
+    const rawItems = Array.isArray(body.items) ? body.items : [body];
+    items = [];
+    for (const it of rawItems) {
+      const amt = it.amount_cents != null ? Math.abs(Math.round(Number(it.amount_cents) || 0)) : Math.abs(cents(it.amount));
+      if (!amt) continue;
+      items.push({
+        type: TYPE_ALIASES[String(it.type || 'expense').trim()] || 'expense',
+        amount_cents: amt,
+        category_id: validCategoryId(ledgerId, it.category_id),
+        account_id: validAccountId(ledgerId, it.account_id),
+        to_account_id: validAccountId(ledgerId, it.to_account_id),
+        note: it.note || name,
+        currency: 'CNY',
+      });
+    }
+  }
+  if (!items.length) return bad(res, 400, '请至少填写一项金额');
+  const frequency = ['daily', 'weekly', 'monthly', 'yearly'].includes(body.frequency) ? body.frequency : old.frequency;
+  const intervalN = body.interval_n != null ? Math.max(1, Number(body.interval_n) || 1) : Number(old.interval_n || 1);
+  let next;
+  try {
+    next = require('../lib/finance/common').date(body.next_run_at || old.next_run_at || todayStr());
+    require('../lib/recurring').validateItems(ledgerId, items);
+  } catch (e) {
+    return bad(res, 400, e.message);
+  }
+  const dayOfMonth = body.day_of_month != null ? Number(body.day_of_month) : (old.day_of_month || Number(next.slice(8, 10)));
+  const autoPost = body.auto_post !== undefined ? (body.auto_post ? 1 : 0) : Number(old.auto_post || 0);
+  const isActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : Number(old.is_active || 0);
+  run(
+    `UPDATE recurring_rules SET name=?, payload=?, frequency=?, interval_n=?, day_of_month=?, next_run_at=?, auto_post=?, is_active=?
+     WHERE id=? AND ledger_id=?`,
+    name.slice(0, 40), JSON.stringify({ items, user_id: Number(oldPayload.user_id) || userId }),
+    frequency, intervalN, dayOfMonth, next, autoPost, isActive, old.id, ledgerId
+  );
+  auth.audit(req, 'api.recurring.update', { ledgerId, entity: 'recurring', entityId: old.id, detail: name });
+  ok(res, { id: old.id, next_run_at: next });
+});
 
 /** 立即按规则记一期并顺延 */
 router.post('/recurring/:id/run', requireWrite, (req, res) => {

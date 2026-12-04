@@ -18,6 +18,7 @@
   <a href="/categories?kind=expense<%= sorting?'&sort=1':'' %>" <%- !showDeleted && categoryKind==='expense'?'aria-current="page"':'' %>>支出分类<span class="count"><%= expenseTree.length %></span></a>
   <a href="/categories?kind=income<%= sorting?'&sort=1':'' %>" <%- !showDeleted && categoryKind==='income'?'aria-current="page"':'' %>>收入分类<span class="count"><%= incomeTree.length %></span></a>
   <a href="/categories?show=deleted" <%- showDeleted?'aria-current="page"':'' %>>已删除<span class="count"><%= deletedCategories.length %></span></a>
+  <a href="/tags">标签管理</a>
 </nav>
 <% if(showDeleted) { %>
 <section class="card"><div class="card-head"><h2>已删除分类</h2></div>

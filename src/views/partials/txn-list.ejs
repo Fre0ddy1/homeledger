@@ -3,19 +3,7 @@
   // 需要：groups（txn.groupByDate 的结果）
   var showCheckbox = typeof bulk !== 'undefined' && bulk;
   var isLedgerTable = typeof ledgerTable !== 'undefined' && ledgerTable;
-  var acctBadge = function(name, type) {
-    var s = String(name || '');
-    if (/花呗/.test(s)) return { cls: 'bg-huabei', ch: '花' };
-    if (/白条/.test(s)) return { cls: 'bg-baitiao', ch: '白' };
-    if (/分付/.test(s)) return { cls: 'bg-fenfu', ch: '分' };
-    if (/美团月付/.test(s)) return { cls: 'bg-meituan', ch: '美' };
-    if (/抖音月付/.test(s)) return { cls: 'bg-douyin', ch: '抖' };
-    if (type === 'credit') return { cls: 'bg-card', ch: '信' };
-    if (type === 'credit_line') return { cls: 'bg-huabei', ch: '用' };
-    if (type === 'virtual') return { cls: 'bg-alipay', ch: /微信/.test(s) ? '微' : '支' };
-    if (type === 'debit') return { cls: 'bg-bank', ch: '银' };
-    return { cls: 'bg-neutral', ch: (s.slice(0, 1) || '账') };
-  };
+  var acctBadge = function(name, type) { return helpers.accountBrand(name, type); };
 %>
 <% if (!groups || !groups.length) { %>
   <div class="empty">

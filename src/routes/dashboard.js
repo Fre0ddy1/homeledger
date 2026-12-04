@@ -59,10 +59,19 @@ router.get('/', auth.requireLogin, (req, res, next) => {
       ...b,
       forecast: b.is_active ? require('../lib/forecast').budgetForecast(b, new Date()) : null,
     }));
+    const creditDueAccounts = overview.accounts
+      .filter((a) => a.is_credit && a.used_cents > 0 && (a.billing_mode === 'revolving' || (a.days_until_due !== null && a.days_until_due <= 7)))
+      .sort((a, b) => {
+        if (a.next_due_date && b.next_due_date) return a.next_due_date.localeCompare(b.next_due_date);
+        if (a.next_due_date) return -1;
+        if (b.next_due_date) return 1;
+        return b.used_cents - a.used_cents;
+      })
+      .slice(0, 3);
     return res.render('home-m', {
       title: '记一笔', activeNav: 'home',
       month, monthLabel: u.monthLabel(month),
-      ...summaryPair,basis,cur, budgets: budgetsWithForecast, recent,
+      ...summaryPair,basis,cur, budgets: budgetsWithForecast, creditDueAccounts, recent,
       // 草稿缺账户时捕获区要能选账户（规则引擎草稿常无账户，不能让确认卡死）
       mAccounts: require('../lib/account-policy').decorate(fd.accounts(ledgerId)).map((a) => ({ id: a.id, name: a.name, icon: a.icon,type_label:a.type_label,transaction_types:a.transaction_types })),
       // 草稿卡分类下拉候选（P11 批次）
@@ -164,37 +173,6 @@ router.get('/calendar', auth.requireLogin, (req, res) => {
   res.render('calendar', {
     title: '记账日历', activeNav: 'calendar', month, monthLabel: u.monthLabel(month),
     cells, days, monthSummary, maxExpense, selected, selectedRows, today: todayStr(), WEEKDAYS: u.WEEKDAYS,
-  });
-});
-
-/* ---------------------------------- 搜索 --------------------------------- */
-
-router.get('/search', auth.requireLogin, (req, res) => {
-  const ledger = res.locals.ledger;
-  if (!ledger) return res.redirect('/');
-  const ledgerId = Number(ledger.id);
-  const f = {
-    keyword: String(req.query.q || '').trim(),
-    type: req.query.type || '',
-    categoryId: req.query.category_id ? Number(req.query.category_id) : null,
-    accountId: req.query.account_id ? Number(req.query.account_id) : null,
-    memberId: req.query.member_id ? Number(req.query.member_id) : null,
-    tagId: req.query.tag_id ? Number(req.query.tag_id) : null,
-    source: req.query.source || '',
-    from: req.query.from || '',
-    to: req.query.to || '',
-    minCents: req.query.min ? u.parseAmountToCents(req.query.min) : null,
-    maxCents: req.query.max ? u.parseAmountToCents(req.query.max) : null,
-    sort: req.query.sort || 'date_desc',
-    page: Number(req.query.page) || 1,
-    pageSize: 30,
-  };
-  const hasQuery = Object.values(f).some((v) => v !== '' && v !== null && v !== undefined && v !== 1 && v !== 30 && v !== 'date_desc');
-  const result = hasQuery || f.keyword ? txn.listTransactions(ledgerId, f) : { rows: [], total: 0, page: 1, pages: 1, sum: { income: 0, expense: 0 } };
-  res.render('search', {
-    title: '搜索与筛选', activeNav: 'search', f, result, hasQuery,
-    form: fd.txFormData(ledgerId, req.session.userId),
-    groups: txn.groupByDate(result.rows),
   });
 });
 

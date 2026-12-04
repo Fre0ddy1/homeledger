@@ -1052,7 +1052,7 @@
   }
 
   /* ============================ 交易详情弹窗（点列表行） ============================ */
-  const TXN_SOURCE_LABEL = { manual: '手动', ai_screenshot: 'AI 截图', ai_text: 'AI 文本', import: '导入', recurring: '定期记账', subscription: '订阅' };
+  const TXN_SOURCE_LABEL = { manual: '手动', ai_screenshot: 'AI 截图', ai_text: 'AI 文本', import: '导入', recurring: '定期记账', subscription: '订阅', goal: '储蓄存入', goal_withdraw: '储蓄取出', finance: '金融还款', advance: '部分代垫', advance_collection: '代垫回收' };
   const fmtCents = (c) => (Number(c) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   let detailVersion = 0;

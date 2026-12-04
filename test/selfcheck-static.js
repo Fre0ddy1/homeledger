@@ -54,6 +54,7 @@ ok(`版本三件套一致（package.json ${pkgVer} = about.js ${m ? m[1] : '?'} 
 // 4) 悬空引用：已删除的视图不再被路由引用
 const routeSrc = fs.readdirSync(path.join(ROOT, 'src', 'routes')).map((f) => fs.readFileSync(path.join(ROOT, 'src', 'routes', f), 'utf8')).join('\n') + fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
 ok('无对已删除 admin.ejs 的渲染引用', !routeSrc.includes("render('admin'"));
+ok('无对已删除 search.ejs 的引用', !routeSrc.includes("render('search'") && !fs.existsSync(path.join(viewsDir, 'search.ejs')));
 ok('侧栏无独立 /admin 入口', !fs.readFileSync(path.join(ROOT, 'src', 'views', 'layout.ejs'), 'utf8').includes('href="/admin"'));
 ok('无旧版 appVersion 资源引用（应全用 assetV）', !fs.readFileSync(path.join(ROOT, 'src', 'views', 'layout.ejs'), 'utf8').includes('app.css?v=<%= appVersion') && !fs.readFileSync(path.join(ROOT, 'src', 'views', 'layout.ejs'), 'utf8').includes('app.js?v=<%= appVersion'));
 

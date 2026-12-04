@@ -1,3 +1,13 @@
+<%
+  var isEdit = typeof edit !== 'undefined' && !!edit;
+  var ed = isEdit ? edit : {};
+  var editItems = isEdit && ed.items && ed.items.length ? ed.items : [{ type: 'expense', amount_cents: 0, category_id: null, account_id: null, to_account_id: null, note: '' }];
+%>
+<nav class="type-tabs mb16" aria-label="周期管理切换" style="width:fit-content">
+  <a href="/subscriptions">订阅扣费（会员/续费）</a>
+  <a class="active" href="/recurring">定期记账（工资/房租）</a>
+</nav>
+
 <div class="notice info mb16">
   定期记账保留用于房租、工资等日常固定收支。会员消费使用订阅扣费；贷款与信用卡还款使用金融台账，避免重复记账。开启「自动记账」后，到期当天系统会自动生成记录；关闭则只提醒你手动确认。
 </div>
@@ -37,14 +47,15 @@
           <% }); %>
         </div>
 
-        <div class="row tiny mt12" style="gap:10px">
+        <div class="row wrap tiny mt12" style="gap:8px">
           <form method="post" action="/recurring/<%= r.id %>/run" style="display:inline">
             <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="scheduled_date" value="<%= r.next_run_at %>">
-            <button class="btn btn-sm">立即记一笔</button>
+            <button class="btn btn-sm btn-primary">立即记一笔</button>
           </form>
+          <a class="btn btn-sm" href="/recurring?edit=<%= r.id %>">编辑</a>
           <form method="post" action="/recurring/<%= r.id %>/toggle" style="display:inline">
             <input type="hidden" name="_csrf" value="<%= csrf %>">
-            <button class="btn btn-sm btn-ghost"><%= r.is_active ? '暂停' : '启用' %></button>
+            <button class="btn btn-sm"><%= r.is_active ? '暂停' : '启用' %></button>
           </form>
           <form method="post" action="/recurring/<%= r.id %>/delete" style="display:inline" data-confirm="删除定期记账「<%= r.name %>」？">
             <input type="hidden" name="_csrf" value="<%= csrf %>">
@@ -57,34 +68,40 @@
 
   <div>
     <div class="card sticky-side">
-      <div class="card-head"><h2>新建定期记账</h2></div>
-      <form method="post" action="/recurring" id="rec-form" class="compact-form">
+      <div class="card-head">
+        <h2><%= isEdit ? '编辑定期记账' : '新建定期记账' %></h2>
+        <% if (isEdit) { %><a class="btn btn-sm" href="/recurring">取消编辑</a><% } %>
+      </div>
+      <form method="post" action="<%= isEdit ? '/recurring/' + ed.id : '/recurring' %>" id="rec-form" class="compact-form">
         <input type="hidden" name="_csrf" value="<%= csrf %>">
         <div class="field">
           <label>名称</label>
-          <input type="text" name="name" placeholder="例如：房租" required>
+          <input type="text" name="name" value="<%= isEdit ? ed.name : '' %>" placeholder="例如：房租" required>
         </div>
 
         <div class="field field-wide" style="grid-column:1/-1">
           <label>金额明细</label>
           <template id="rec-account-options"><option value="">请选择账户</option><% form.accounts.forEach(a=>{ %><option value="<%= a.id %>" data-types="<%= a.transaction_types %>"><%= a.name %></option><% }); %></template>
           <div id="rec-items">
+            <% editItems.forEach(function(it){ %>
             <div class="row rec-item mb8" style="gap:6px;flex-wrap:wrap">
               <select name="item_type" aria-label="定期记账收支类型" style="flex:0 0 84px">
-                <option value="expense">支出</option>
-                <option value="income">收入</option><option value="transfer">转账</option>
+                <option value="expense" <%= (it.type||'expense')==='expense'?'selected':'' %>>支出</option>
+                <option value="income" <%= it.type==='income'?'selected':'' %>>收入</option>
+                <option value="transfer" <%= it.type==='transfer'?'selected':'' %>>转账</option>
               </select>
-              <input type="text" name="item_amount" aria-label="定期记账金额" inputmode="decimal" placeholder="金额" style="flex:0 0 88px">
+              <input type="text" name="item_amount" aria-label="定期记账金额" inputmode="decimal" value="<%= it.amount_cents ? (Number(it.amount_cents)/100).toFixed(2) : '' %>" placeholder="金额" style="flex:0 0 88px">
               <select name="item_category_id" aria-label="定期记账分类" style="flex:1;min-width:110px">
                 <option value="">分类…</option>
-                <% form.expenseCats.forEach(function(c){ if (c.parent_id) { %><option value="<%= c.id %>">支·<%= c.path %></option><% } }); %>
-                <% form.incomeCats.forEach(function(c){ if (c.parent_id) { %><option value="<%= c.id %>">收·<%= c.path %></option><% } }); %>
+                <% form.expenseCats.forEach(function(c){ if (c.parent_id) { %><option value="<%= c.id %>" <%= Number(it.category_id)===Number(c.id)?'selected':'' %>>支·<%= c.path %></option><% } }); %>
+                <% form.incomeCats.forEach(function(c){ if (c.parent_id) { %><option value="<%= c.id %>" <%= Number(it.category_id)===Number(c.id)?'selected':'' %>>收·<%= c.path %></option><% } }); %>
               </select>
               <select name="item_account_id" data-account-policy="rec" aria-label="定期记账账户" style="flex:1;min-width:96px">
                 <option value="">账户…</option>
-                <% form.accounts.filter(a=>a.transaction_types.split(',').includes('expense')).forEach(function(a){ %><option value="<%= a.id %>"><%= a.name %></option><% }); %>
-              </select><div class="field"><label>转入账户（转账必选）</label><select name="item_to_account_id" data-account-policy="rec-target"><option value="">非转账无需选择</option><% form.accounts.filter(a=>a.transaction_types.split(',').includes('transfer')).forEach(a=>{ %><option value="<%= a.id %>"><%= a.name %></option><% }); %></select></div>
+                <% form.accounts.filter(a=>a.transaction_types.split(',').includes(it.type||'expense')).forEach(function(a){ %><option value="<%= a.id %>" <%= Number(it.account_id)===Number(a.id)?'selected':'' %>><%= a.name %></option><% }); %>
+              </select><div class="field"><label>转入账户（转账必选）</label><select name="item_to_account_id" data-account-policy="rec-target"><option value="">非转账无需选择</option><% form.accounts.filter(a=>a.transaction_types.split(',').includes('transfer')).forEach(a=>{ %><option value="<%= a.id %>" <%= Number(it.to_account_id)===Number(a.id)?'selected':'' %>><%= a.name %></option><% }); %></select></div>
             </div>
+            <% }); %>
           </div>
           <button type="button" class="btn btn-sm" id="rec-add">＋ 再加一项</button>
         </div>
@@ -93,21 +110,21 @@
           <div class="field" style="flex:1;min-width:100px">
             <label>频率</label>
             <select name="frequency">
-              <option value="monthly">每月</option>
-              <option value="weekly">每周</option>
-              <option value="yearly">每年</option>
-              <option value="daily">每天</option>
+              <option value="monthly" <%= (ed.frequency||'monthly')==='monthly'?'selected':'' %>>每月</option>
+              <option value="weekly" <%= ed.frequency==='weekly'?'selected':'' %>>每周</option>
+              <option value="yearly" <%= ed.frequency==='yearly'?'selected':'' %>>每年</option>
+              <option value="daily" <%= ed.frequency==='daily'?'selected':'' %>>每天</option>
             </select>
           </div>
           <div class="field" style="flex:1;min-width:100px">
             <label>下次执行日</label>
-            <input type="date" name="next_run_at" value="<%= today %>">
+            <input type="date" name="next_run_at" value="<%= isEdit && ed.next_run_at ? ed.next_run_at : today %>">
           </div>
         </div>
         <div class="row">
-          <label class="check"><input type="checkbox" name="auto_post" value="1" checked> 到期自动记账</label>
+          <label class="check"><input type="checkbox" name="auto_post" value="1" <%= (!isEdit || ed.auto_post) ? 'checked' : '' %>> 到期自动记账</label>
         </div>
-        <button class="btn btn-primary btn-block mt12" type="submit">创建</button>
+        <button class="btn btn-primary btn-block mt12" type="submit"><%= isEdit ? '保存修改' : '创建' %></button>
       </form>
     </div>
   </div>
@@ -120,6 +137,10 @@
   document.getElementById('rec-add').addEventListener('click', function(){
     var clone = template.cloneNode(true);
     clone.querySelectorAll('input').forEach(function(i){ i.value = ''; });
+    clone.querySelectorAll('select').forEach(function(s){
+      if (s.name === 'item_type') s.value = 'expense';
+      else s.selectedIndex = 0;
+    });
     wrap.appendChild(clone);
     if (window.hlEnhanceSelects) window.hlEnhanceSelects(clone);
   });

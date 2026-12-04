@@ -14,9 +14,9 @@
       placeholder="<%= channel.id ? '•••••••• 留空保留' : '完整 Server 酱地址已含密钥，可留空' %>"></label>
     <label class="field">时区<input type="text" name="timezone" value="<%= channel.timezone || push.timezone %>" required></label>
   </div>
-  <details class="mt12 mb12">
+  <details class="v4-disclosure mt12 mb12">
     <summary>协议、端口与请求设置</summary>
-    <div class="grid grid-2 mt12">
+    <div class="v4-disclosure-body"><div class="grid grid-2 mt12">
       <label class="field">协议<select name="protocol"><option value="https">HTTPS</option><option value="http">HTTP</option></select></label>
       <label class="field">域名或 IP<input type="text" name="host" placeholder="192.168.1.20" maxlength="253"></label>
       <label class="field">端口<input name="port" type="number" min="1" max="65535" placeholder="使用协议默认端口"></label>
@@ -33,6 +33,7 @@
       <% if (channel.id) { %><label class="check"><input type="checkbox" name="replace_config" value="1">清除原请求配置并使用本次填写内容</label><% } %>
     </div>
     <p class="muted small">支持 {{title}}、{{content}}、{{event_type}}、{{amount}}、{{date}} 和 {{url}}。已有地址、凭据和请求配置会掩码处理，留空保留。</p>
+    </div>
   </details>
   <div class="grid grid-2">
     <label class="field">免打扰开始<input name="quiet_start" type="time" value="<%= channel.quiet_start || '' %>"></label>
@@ -43,13 +44,13 @@
     <label class="check"><input type="checkbox" name="hide_amount" value="1" <%= channel.hide_amount ? 'checked' : '' %>>隐藏金额</label>
     <label class="check"><input type="checkbox" name="all_events" value="1" <%= channel.events.includes('*') ? 'checked' : '' %>>转发所有通知类型</label>
   </div>
-  <details class="mb12">
+  <details class="v4-disclosure mb12">
     <summary>选择要推送的通知类型</summary>
-    <div class="row wrap mt12" style="gap:12px">
+    <div class="v4-disclosure-body"><div class="row wrap mt12" style="gap:12px">
       <% Object.entries(push.types).forEach(([key, label]) => { %>
         <label class="check"><input type="checkbox" name="event_types" value="<%= key %>" <%= channel.events.includes(key) ? 'checked' : '' %>><%= label %></label>
       <% }) %>
-    </div>
+    </div></div>
   </details>
   <button type="submit" class="btn btn-primary"><%= channel.id ? '保存渠道' : '添加渠道' %></button>
 </form>

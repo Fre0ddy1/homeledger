@@ -169,18 +169,41 @@ router.post('/budgets/:id/toggle', auth.requireLogin, auth.requireLedgerWrite, (
 
 /* -------------------------------- 定期记账 -------------------------------- */
 
-router.get('/recurring', auth.requireLogin, (req, res) => {
+function parseRecurringItems(ledgerId, body, fallbackNote) {
+  const types = [].concat(body.item_type || []);
+  const amounts = [].concat(body.item_amount || []);
+  const cats = [].concat(body.item_category_id || []);
+  const accs = [].concat(body.item_account_id || []);
+  const toAccs = [].concat(body.item_to_account_id || []);
+  const notes = [].concat(body.item_note || []);
+  const items = [];
+  types.forEach((t, i) => {
+    const amt = u.parseAmountToCents(amounts[i]);
+    if (!amt) return;
+    items.push({
+      type: t || 'expense', amount_cents: amt,
+      category_id: validCategoryId(ledgerId, cats[i]),
+      account_id: accs[i] ? Number(accs[i]) : null,
+      to_account_id: toAccs[i] ? Number(toAccs[i]) : null,
+      note: notes[i] || fallbackNote,
+      currency: 'CNY',
+    });
+  });
+  return items;
+}
+
+function renderRecurringPage(req, res, editId = null) {
   const ledger = res.locals.ledger;
   if (!ledger) return res.redirect('/');
   const ledgerId = Number(ledger.id);
+  const cats = fd.flatCategories(ledgerId);
+  const accs = fd.accounts(ledgerId);
   const rules = all(
     `SELECT r.*, (SELECT COUNT(*) FROM recurring_runs rr WHERE rr.ledger_id=r.ledger_id AND rr.rule_id=r.id) AS posted
      FROM recurring_rules r WHERE r.ledger_id = ? ORDER BY r.is_active DESC, r.next_run_at`,
     ledgerId
   ).map((r) => {
     const items = sch.ruleItems(r.payload);
-    const cats = fd.flatCategories(ledgerId);
-    const accs = fd.accounts(ledgerId);
     const total = items.reduce((s, i) => s + Number(i.amount_cents || 0), 0);
     return {
       ...r, items, total,
@@ -193,35 +216,23 @@ router.get('/recurring', auth.requireLogin, (req, res) => {
       })),
     };
   });
+  const targetEditId = editId || (req.query.edit ? Number(req.query.edit) : null);
+  const edit = targetEditId ? (rules.find((r) => Number(r.id) === Number(targetEditId)) || null) : null;
   res.render('recurring', {
-    title: '定期记账', activeNav: 'recurring', rules,
-    form: fd.txFormData(ledgerId, req.session.userId), today: todayStr(), overlaps:require('../lib/recurring').overlaps(ledgerId),
+    title: '定期记账', activeNav: 'recurring', rules, edit,
+    form: fd.txFormData(ledgerId, req.session.userId), today: todayStr(), overlaps: require('../lib/recurring').overlaps(ledgerId),
   });
-});
+}
+
+router.get('/recurring', auth.requireLogin, (req, res) => renderRecurringPage(req, res));
+
+router.get('/recurring/:id/edit', auth.requireLogin, (req, res) => renderRecurringPage(req, res, Number(req.params.id)));
 
 router.post('/recurring', auth.requireLogin, auth.requireLedgerWrite, (req, res) => {
   const ledgerId = Number(res.locals.ledger.id);
   const name = String(req.body.name || '').trim();
   if (!name) { res.flash('error', '请填写账单名称'); return res.redirect('/recurring'); }
-  const types = [].concat(req.body.item_type || []);
-  const amounts = [].concat(req.body.item_amount || []);
-  const cats = [].concat(req.body.item_category_id || []);
-  const accs = [].concat(req.body.item_account_id || []);
-  const toAccs = [].concat(req.body.item_to_account_id || []);
-  const notes = [].concat(req.body.item_note || []);
-  const items = [];
-  types.forEach((t, i) => {
-    const amt = u.parseAmountToCents(amounts[i]);
-    if (!amt) return;
-    items.push({
-      type: t || 'expense', amount_cents: amt,
-      category_id: validCategoryId(ledgerId, cats[i]),
-      account_id: accs[i] ? Number(accs[i]) : null,
-      to_account_id: toAccs[i] ? Number(toAccs[i]) : null,
-      note: notes[i] || name,
-      currency: 'CNY',
-    });
-  });
+  const items = parseRecurringItems(ledgerId, req.body, name);
   if (!items.length) { res.flash('error', '请至少填写一项金额'); return res.redirect('/recurring'); }
 
   const frequency = ['daily', 'weekly', 'monthly', 'yearly'].includes(req.body.frequency) ? req.body.frequency : 'monthly';
@@ -240,6 +251,40 @@ router.post('/recurring', auth.requireLogin, auth.requireLedgerWrite, (req, res)
   );
   auth.audit(req, 'recurring.create', { entity: 'recurring', ledgerId, detail: name });
   res.flash('success', `定期记账「${name}」已创建，下次执行 ${next}`);
+  res.redirect('/recurring');
+});
+
+router.post('/recurring/:id', auth.requireLogin, auth.requireLedgerWrite, (req, res) => {
+  const ledgerId = Number(res.locals.ledger.id);
+  const id = Number(req.params.id);
+  const old = get('SELECT * FROM recurring_rules WHERE id = ? AND ledger_id = ?', id, ledgerId);
+  if (!old) { res.flash('error', '定期记账规则不存在'); return res.redirect('/recurring'); }
+  const name = String(req.body.name || '').trim();
+  if (!name) { res.flash('error', '请填写账单名称'); return res.redirect(`/recurring?edit=${id}`); }
+  const items = parseRecurringItems(ledgerId, req.body, name);
+  if (!items.length) { res.flash('error', '请至少填写一项金额'); return res.redirect(`/recurring?edit=${id}`); }
+  const frequency = ['daily', 'weekly', 'monthly', 'yearly'].includes(req.body.frequency) ? req.body.frequency : old.frequency;
+  const intervalN = Math.max(1, Number(req.body.interval_n) || Number(old.interval_n) || 1);
+  let next;
+  try {
+    next = require('../lib/finance/common').date(req.body.next_run_at || old.next_run_at || todayStr());
+    require('../lib/recurring').validateItems(ledgerId, items);
+  } catch (e) {
+    res.flash('error', e.message);
+    return res.redirect(`/recurring?edit=${id}`);
+  }
+  let oldPayload = {};
+  try { oldPayload = JSON.parse(old.payload || '{}'); } catch { oldPayload = {}; }
+  const payloadUserId = Number(oldPayload.user_id) || req.session.userId;
+  const dayOfMonth = req.body.day_of_month ? Number(req.body.day_of_month) : Number(next.slice(8, 10));
+  run(
+    `UPDATE recurring_rules SET name=?, payload=?, frequency=?, interval_n=?, day_of_month=?, next_run_at=?, auto_post=?
+     WHERE id=? AND ledger_id=?`,
+    name.slice(0, 40), JSON.stringify({ items, user_id: payloadUserId }),
+    frequency, intervalN, dayOfMonth, next, req.body.auto_post ? 1 : 0, id, ledgerId
+  );
+  auth.audit(req, 'recurring.update', { entity: 'recurring', entityId: id, ledgerId, detail: name });
+  res.flash('success', `定期记账「${name}」已更新，下次执行 ${next}`);
   res.redirect('/recurring');
 });
 
@@ -302,7 +347,7 @@ router.post('/goals', auth.requireLogin, auth.requireLedgerWrite, (req, res) => 
   if (req.body.account_id) {
     accountId = validAccountId(ledgerId, req.body.account_id);
     if (!accountId) { res.flash('error', '请选择当前账本的有效账户'); return res.redirect('/goals'); }
-    try { require('../lib/account-policy').validate(ledgerId, 'expense', accountId, null); }
+    try { require('../lib/account-policy').validate(ledgerId, 'transfer', accountId, accountId); }
     catch (e) { res.flash('error', e.message); return res.redirect('/goals'); }
   }
   run(
@@ -324,19 +369,32 @@ router.post('/goals/:id/deposit', auth.requireLogin, auth.requireLedgerWrite, (r
   const saved = Math.max(0, Number(g.saved_cents) + delta);
   const status = saved >= Number(g.target_cents) ? 'done' : 'active';
   const createTxn = !!req.body.create_txn;
-  const accountId = req.body.account_id ? Number(req.body.account_id) : (g.account_id ? Number(g.account_id) : null);
+  const toAccountId = validAccountId(ledgerId, req.body.to_account_id) || (g.account_id ? validAccountId(ledgerId, g.account_id) : null);
+  const fromAccountId = validAccountId(ledgerId, req.body.from_account_id || req.body.account_id);
+  const txnTime = require('../lib/transaction-time');
   try {
     tx(() => {
-      if (createTxn && !accountId) throw new Error('同步生成流水需要指定有效账户，请先绑定账户或取消勾选「生成流水」');
-      run('UPDATE goals SET saved_cents = ?, status = ? WHERE id = ?', saved, status, g.id);
       if (createTxn) {
+        if (!fromAccountId || !toAccountId) {
+          throw new Error('同步生成转账流水需要同时指定「资金账户」与「储存目标账户」，或取消勾选「生成转账流水」');
+        }
+        if (fromAccountId === toAccountId) {
+          throw new Error('资金转出账户与储存目标账户不能相同，请选择两个不同账户');
+        }
+      }
+      const nextAccId = g.account_id || toAccountId || null;
+      run('UPDATE goals SET saved_cents = ?, status = ?, account_id = ? WHERE id = ?', saved, status, nextAccId, g.id);
+      if (createTxn) {
+        const isDeposit = delta > 0;
         txn.createTransaction(ledgerId, req.session.userId, {
-          type: delta > 0 ? 'expense' : 'income',
+          type: 'transfer',
           amount_cents: Math.abs(delta),
-          account_id: accountId,
-          txn_date: todayStr(),
-          note: `储蓄目标「${g.name}」${delta > 0 ? '存入' : '取出'}`,
-          source: 'manual',
+          account_id: isDeposit ? fromAccountId : toAccountId,
+          to_account_id: isDeposit ? toAccountId : fromAccountId,
+          txn_date: txnTime.normalizeDate(req.body.date ?? req.body.txn_date, todayStr()),
+          txn_time: txnTime.normalizeTime(Object.prototype.hasOwnProperty.call(req.body, 'time') ? req.body.time : req.body.txn_time),
+          note: `储蓄目标「${g.name}」${isDeposit ? '存入' : '取出'}`,
+          source: isDeposit ? 'goal' : 'goal_withdraw',
         });
       }
     });

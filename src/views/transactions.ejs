@@ -3,6 +3,7 @@
     var o = Object.assign({}, f, extra || {});
     var parts = [];
     Object.keys(o).forEach(function(k){
+      if (k === 'minCents' || k === 'maxCents') return;
       if (o[k] === '' || o[k] === null || o[k] === undefined) return;
       var key = k === 'keyword' ? 'q'
         : k === 'pageSize' ? 'page_size'
@@ -29,6 +30,7 @@
   var is30d = !f.month && f.from === month30From && f.to === today;
   var isYear = !f.month && f.from === yearFrom && f.to === yearTo;
   var isAllPeriod = !f.month && !f.from && !f.to;
+  var isCustomDate = !f.month && !!(f.from || f.to) && !isWeek && !is30d && !isYear;
   var sumInc = Number(result.sum.income || 0);
   var sumExp = Number(result.sum.expense || 0);
   var sumNet = sumInc - sumExp;
@@ -36,21 +38,9 @@
   var incPct = sumInc > 0 ? Math.max(6, Math.round((sumInc / sumFlow) * 100)) : 0;
   var expPct = sumExp > 0 ? Math.max(6, 100 - incPct) : 0;
   var r = rail || { counts: {}, accCountMap: {}, creditLineAccounts: [], creditCardAccounts: [], liquidAccounts: [], otherAccounts: [], selectedAccount: null, topCategories: [] };
-  var hasAnyFilter = !!(f.keyword || f.type || f.kind || f.categoryId || f.accountId || f.memberId || f.owner || f.month || f.from || f.to || f.source || f.reimbursable || f.advanceRelated || f.hasRefund || f.tagId);
+  var hasAnyFilter = !!(f.keyword || f.type || f.kind || f.categoryId || f.accountId || f.memberId || f.owner || f.month || f.from || f.to || f.min || f.max || f.source || f.reimbursable || f.advanceRelated || f.hasRefund || f.tagId);
   var firstRow = result.rows && result.rows[0] ? result.rows[0] : null;
-  var railBadge = function(a) {
-    var s = String(a.name || '');
-    if (/花呗/.test(s)) return { cls: 'bg-huabei', ch: '花' };
-    if (/白条/.test(s)) return { cls: 'bg-baitiao', ch: '白' };
-    if (/分付/.test(s)) return { cls: 'bg-fenfu', ch: '分' };
-    if (/美团月付/.test(s)) return { cls: 'bg-meituan', ch: '美' };
-    if (/抖音月付/.test(s)) return { cls: 'bg-douyin', ch: '抖' };
-    if (a.type === 'credit') return { cls: 'bg-card', ch: '信' };
-    if (a.type === 'credit_line') return { cls: 'bg-huabei', ch: '用' };
-    if (a.type === 'virtual') return { cls: 'bg-alipay', ch: /微信/.test(s) ? '微' : '支' };
-    if (a.type === 'debit') return { cls: 'bg-bank', ch: '银' };
-    return { cls: 'bg-neutral', ch: (s.slice(0, 1) || '账') };
-  };
+  var railBadge = function(a) { return helpers.accountBrand(a); };
   var isSmartAll = !f.type && !f.kind && !f.reimbursable && !f.advanceRelated && !f.hasRefund && !f.source;
 %>
 
@@ -58,7 +48,7 @@
   <!-- Scheme A Col 1 (1560px+): Permanent Smart Views, Account Quick-Switch & Top Categories Rail -->
   <aside class="transactions-rail card" aria-label="智能筛选与账户速切">
     <form method="get" action="/transactions" class="rail-search-form">
-      <% [['month',f.month],['from',f.from],['to',f.to],['kind',f.kind],['type',f.type],['category_id',f.categoryId],['account_id',f.accountId],['member_id',f.memberId],['owner',f.owner],['source',f.source],['reimbursable',f.reimbursable],['advance_related',f.advanceRelated],['has_refund',f.hasRefund],['sort',f.sort],['page_size',f.pageSize]].forEach(function(pair){if(pair[1]){ %><input type="hidden" name="<%= pair[0] %>" value="<%= pair[1] %>"><% }}); %>
+      <% [['month',f.month],['from',f.from],['to',f.to],['min',f.min],['max',f.max],['kind',f.kind],['type',f.type],['category_id',f.categoryId],['account_id',f.accountId],['member_id',f.memberId],['owner',f.owner],['source',f.source],['reimbursable',f.reimbursable],['advance_related',f.advanceRelated],['has_refund',f.hasRefund],['sort',f.sort],['page_size',f.pageSize]].forEach(function(pair){if(pair[1]){ %><input type="hidden" name="<%= pair[0] %>" value="<%= pair[1] %>"><% }}); %>
       <label class="rail-search-pill">
         <svg class="icon sm muted"><use href="#i-search"></use></svg>
         <input type="search" id="txnRailSearch" name="q" value="<%= f.keyword %>" placeholder="搜索商家、备注…" aria-label="快速搜索账单">
@@ -105,6 +95,12 @@
         <a class="rail-pchip <%= isYear ? 'active' : '' %>" href="/transactions<%= qs({ month:'', from: yearFrom, to: yearTo, page:1 }) %>">今年</a>
         <a class="rail-pchip <%= isAllPeriod ? 'active' : '' %>" href="/transactions<%= qs({ month:'', from:'', to:'', page:1 }) %>">全部</a>
       </div>
+      <% if (isCustomDate) { %>
+        <div class="row between tiny mt8" style="padding:4px 8px;border-radius:9px;background:var(--primary-soft);color:var(--primary)">
+          <span><%= f.from || '不限' %> ~ <%= f.to || '不限' %></span>
+          <a href="/transactions<%= qs({ from:'', to:'', page:1 }) %>" style="color:inherit">×</a>
+        </div>
+      <% } %>
     </div>
 
     <div class="rail-sec chip-row">
@@ -220,6 +216,9 @@
         <a class="chip <%= isWeek ? 'primary' : '' %>" href="/transactions<%= qs({ month:'', from: weekFrom, to: today, page:1 }) %>">近 7 天</a>
         <a class="chip <%= is30d ? 'primary' : '' %>" href="/transactions<%= qs({ month:'', from: month30From, to: today, page:1 }) %>">近 30 天</a>
         <a class="chip <%= isYear ? 'primary' : '' %>" href="/transactions<%= qs({ month:'', from: yearFrom, to: yearTo, page:1 }) %>"><%= today.slice(0,4) %> 年</a>
+        <% if (isCustomDate) { %>
+          <a class="chip primary" href="/transactions<%= qs({ from:'', to:'', page:1 }) %>"><%= f.from || '不限' %> ~ <%= f.to || '不限' %> ×</a>
+        <% } %>
         <span class="txn-chip-sep"></span>
         <a class="chip <%= f.type === '' && f.kind === '' ? 'primary' : '' %>" href="/transactions<%= qs({ type:'', kind:'', page:1 }) %>">不限类型</a>
         <a class="chip <%= f.kind === 'expense' ? 'primary' : '' %>" href="/transactions<%= qs({ kind:'expense', type:'', page:1 }) %>">只看支出</a>
@@ -233,13 +232,28 @@
         <a class="chip <%= f.source === 'subscription' ? 'primary' : '' %>" href="/transactions<%= qs({ source:'subscription', page:1 }) %>">订阅</a>
       </div>
 
-      <details class="transaction-filters v4-disclosure" <%= f.keyword || f.type || f.categoryId || f.accountId || f.memberId || f.owner || f.sort !== 'date_desc' ? 'open' : '' %>>
-        <summary><span>搜索与高级筛选 <span class="muted tiny">关键词、分类、账户、成员、归属人与排序</span></span></summary>
+      <details id="txn-advanced-filter" class="transaction-filters v4-disclosure" <%= f.keyword || f.type || f.categoryId || f.accountId || f.memberId || f.owner || isCustomDate || f.min || f.max || f.sort !== 'date_desc' ? 'open' : '' %>>
+        <summary><span>搜索与高级筛选 <span class="muted tiny">关键词、自定义日期、金额区间、分类、账户与排序</span></span></summary>
         <div class="v4-disclosure-body">
-          <form method="get" action="/transactions" class="inline-form">
-            <% [['month',f.month],['from',f.from],['to',f.to],['kind',f.kind],['source',f.source],['reimbursable',f.reimbursable],['page_size',f.pageSize],['tag_id',f.tagId],['advance_related',f.advanceRelated],['has_refund',f.hasRefund]].forEach(function(pair){if(pair[1]){ %><input type="hidden" name="<%= pair[0] %>" value="<%= pair[1] %>"><% }}); %>
+          <form method="get" action="/transactions" class="inline-form" id="txnAdvancedForm">
+            <% [[(!f.from && !f.to ? 'month' : ''), f.month],['kind',f.kind],['source',f.source],['reimbursable',f.reimbursable],['page_size',f.pageSize],['tag_id',f.tagId],['advance_related',f.advanceRelated],['has_refund',f.hasRefund]].forEach(function(pair){if(pair[0] && pair[1]){ %><input type="hidden" name="<%= pair[0] %>" value="<%= pair[1] %>"><% }}); %>
             <div class="field" style="flex:1;min-width:150px">
               <input type="search" name="q" value="<%= f.keyword %>" placeholder="搜索备注 / 商家 / 分类 / 金额">
+            </div>
+            <div class="field">
+              <label class="tiny muted">起始日期</label>
+              <input type="date" name="from" value="<%= f.from %>" aria-label="起始日期">
+            </div>
+            <div class="field">
+              <label class="tiny muted">结束日期</label>
+              <input type="date" name="to" value="<%= f.to %>" aria-label="结束日期">
+            </div>
+            <div class="field">
+              <label class="tiny muted">金额区间（元）</label>
+              <div class="row" style="gap:6px">
+                <input type="text" inputmode="decimal" name="min" value="<%= f.min || '' %>" placeholder="最低 ≥" aria-label="最低金额">
+                <input type="text" inputmode="decimal" name="max" value="<%= f.max || '' %>" placeholder="最高 ≤" aria-label="最高金额">
+              </div>
             </div>
             <div class="field"><select name="type">
               <option value="">全部类型</option>
@@ -463,7 +477,26 @@
     });
   }
 
-  // 5. Desktop Power-User Keyboard Shortcuts: '/' focuses search, ↑/↓ moves across ledger rows
+  // 5. Open advanced filter on #txn-advanced-filter hash & clear stale hidden month when custom dates are entered
+  var advDetails = document.getElementById('txn-advanced-filter');
+  var advForm = document.getElementById('txnAdvancedForm');
+  if (advDetails && location.hash === '#txn-advanced-filter') {
+    advDetails.open = true;
+    var qIn = advDetails.querySelector('input[name="q"]');
+    if (qIn) setTimeout(function(){ qIn.focus(); }, 60);
+  }
+  if (advForm) {
+    advForm.addEventListener('submit', function(){
+      var fromVal = (advForm.querySelector('[name="from"]') || {}).value;
+      var toVal = (advForm.querySelector('[name="to"]') || {}).value;
+      if (fromVal || toVal) {
+        var hiddenMonth = advForm.querySelector('input[type="hidden"][name="month"]');
+        if (hiddenMonth) hiddenMonth.disabled = true;
+      }
+    });
+  }
+
+  // 6. Desktop Power-User Keyboard Shortcuts: '/' focuses search, ↑/↓ moves across ledger rows
   document.addEventListener('keydown', function(e){
     var tag = e.target && e.target.tagName;
     var inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);

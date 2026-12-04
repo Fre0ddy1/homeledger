@@ -52,15 +52,13 @@
       <div class="nav-group">
         <div class="nav-title">分析</div>
         <a class="nav-item <%= activeNav === 'reports' ? 'active' : '' %>" href="/reports"><svg class="icon"><use href="#i-chart-column"></use></svg>报表分析</a>
-        <a class="nav-item <%= activeNav === 'search' ? 'active' : '' %>" href="/search"><svg class="icon"><use href="#i-search"></use></svg>搜索筛选</a>
       </div>
 
       <div class="nav-group">
         <div class="nav-title">资产与计划</div>
         <a class="nav-item <%= activeNav === 'accounts' ? 'active' : '' %>" href="/accounts"><svg class="icon"><use href="#i-credit-card"></use></svg>账户管理</a>
         <a class="nav-item <%= activeNav === 'budgets' ? 'active' : '' %>" href="/budgets"><svg class="icon"><use href="#i-target"></use></svg>预算管理</a>
-        <a class="nav-item <%= activeNav === 'recurring' ? 'active' : '' %>" href="/recurring"><svg class="icon"><use href="#i-repeat"></use></svg>定期记账</a>
-        <a class="nav-item <%= activeNav === 'subscriptions' ? 'active' : '' %>" href="/subscriptions"><svg class="icon"><use href="#i-receipt"></use></svg>订阅扣费</a>
+        <a class="nav-item <%= ['subscriptions','recurring'].includes(activeNav) ? 'active' : '' %>" href="/subscriptions"><svg class="icon"><use href="#i-receipt"></use></svg>周期与订阅</a>
         <a class="nav-item <%= activeNav === 'finance' ? 'active' : '' %>" href="/finance"><svg class="icon"><use href="#i-credit-card"></use></svg>贷款与信用账户</a>
         <a class="nav-item <%= activeNav === 'debts' ? 'active' : '' %>" href="/debts"><svg class="icon"><use href="#i-hand-coins"></use></svg>借钱台账</a>
         <a class="nav-item <%= activeNav === 'advances' ? 'active' : '' %>" href="/advances" <%= activeNav === 'advances' ? 'aria-current=page' : '' %>><svg class="icon"><use href="#i-arrow-left-right"></use></svg>代垫与回收</a>
@@ -69,10 +67,8 @@
 
       <div class="nav-group">
         <div class="nav-title">数据</div>
-        <a class="nav-item <%= activeNav === 'categories' ? 'active' : '' %>" href="/categories"><svg class="icon"><use href="#i-tag"></use></svg>分类管理</a>
-        <a class="nav-item <%= activeNav === 'tags' ? 'active' : '' %>" href="/tags"><svg class="icon"><use href="#i-tags"></use></svg>标签管理</a>
-        <% if (ledger && canWrite(ledger.role)) { %><a class="nav-item <%= activeNav === 'import' ? 'active' : '' %>" href="/import"><svg class="icon"><use href="#i-download"></use></svg>账单导入</a><% } %>
-        <a class="nav-item <%= activeNav === 'export' ? 'active' : '' %>" href="/export"><svg class="icon"><use href="#i-upload"></use></svg>导出备份</a>
+        <a class="nav-item <%= ['categories','tags'].includes(activeNav) ? 'active' : '' %>" href="/categories"><svg class="icon"><use href="#i-tag"></use></svg>分类与标签</a>
+        <a class="nav-item <%= ['import','export'].includes(activeNav) ? 'active' : '' %>" href="<%= ledger && canWrite(ledger.role) ? '/import' : '/export' %>"><svg class="icon"><use href="#i-download"></use></svg>导入与备份</a>
       </div>
 
       <div class="nav-group">
@@ -110,7 +106,7 @@
         <% if (typeof sub !== 'undefined' && sub) { %><div class="sub"><%= sub %></div><% } %>
       </div>
       <div class="topbar-island">
-        <a class="btn btn-sm btn-icon" href="/search" title="搜索" aria-label="搜索"><svg class="icon sm"><use href="#i-search"></use></svg></a>
+        <a class="btn btn-sm btn-icon" href="/transactions#txn-advanced-filter" title="搜索与筛选" aria-label="搜索与筛选"><svg class="icon sm"><use href="#i-search"></use></svg></a>
         <% if (ledger && canWrite(ledger.role)) { %><a class="btn btn-sm btn-primary" href="/transactions/new" aria-label="记一笔"><svg class="icon sm"><use href="#i-plus"></use></svg><span class="btn-label">记一笔</span></a><% } %>
         <% if (ledger && canWrite(ledger.role)) { %>
           <button id="aiTopBtn" class="btn btn-sm btn-icon" type="button" title="AI 记账助手" aria-label="AI 记账助手"><svg class="icon sm"><use href="#i-bot"></use></svg></button>

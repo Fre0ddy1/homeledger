@@ -16,6 +16,8 @@ const CTE=`WITH classified AS (
  SELECT *,CASE
  WHEN type IN ('expense','fee','lend','repay_pay') AND from_fund=1 THEN -amount_base_cents
  WHEN type IN ('income','interest','refund','reimburse','borrow','repay_receive') AND from_fund=1 THEN amount_base_cents
+ WHEN type='transfer' AND source='goal' THEN CASE WHEN from_fund=1 THEN -amount_base_cents ELSE 0 END
+ WHEN type='transfer' AND source='goal_withdraw' THEN CASE WHEN to_fund=1 THEN amount_base_cents ELSE 0 END
  WHEN type IN ('transfer','invest_buy','invest_sell') THEN amount_base_cents*(to_fund-from_fund)
  ELSE 0 END AS delta FROM classified
 )`;
@@ -35,6 +37,8 @@ const GROUP=`CASE WHEN type='lend' THEN '借出' WHEN type='borrow' THEN '借入
  WHEN type='transfer' AND delta>0 AND from_type='credit_line' THEN '信用账户转出'
  WHEN type='transfer' AND source='advance' THEN '代垫'
  WHEN type='transfer' AND source='advance_collection' THEN '代垫回收'
+ WHEN type='transfer' AND source='goal' THEN '储蓄存入'
+ WHEN type='transfer' AND source='goal_withdraw' THEN '储蓄取出'
  WHEN type IN ('transfer','invest_buy','invest_sell') THEN CASE WHEN delta>0 THEN '其他转入' ELSE '其他转出' END
  ELSE category_label END`;
 function breakdown(lid,start,end,kind='expense'){return db.all(CTE+` SELECT ${GROUP} AS name,SUM(ABS(delta)) AS total,COUNT(DISTINCT cash_event_id) AS count FROM effects WHERE delta ${kind==='income'?'>':'<'}0 GROUP BY name ORDER BY total DESC`,...params(lid,start,end)).map((r,i)=>({...r,id:null,icon:kind==='income'?'↙':'↗',color:['#0071e3','#248544','#c28c32','#8b72c5','#cd6464'][i%5]}));}
