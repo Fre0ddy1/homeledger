@@ -32,3 +32,12 @@ for(const type of ['interest','refund','reimburse']){
  const merchant='分类保留-'+type;
  if(!db.get('SELECT id FROM transactions WHERE ledger_id=1 AND merchant=?',merchant))txn.createTransaction(1,uid,{type,amount_cents:100,account_id:acc,category_id:preservedCategory,txn_date:db.todayStr(),merchant});
 }
+
+// Seed realistic investment account & fund holdings for /investments UI preview & browser QA
+const inv=require('../../src/lib/investments');
+if(!db.get("SELECT id FROM investment_holdings WHERE ledger_id=1 AND code='005827'")){
+ const h1=inv.createHolding(1,uid,{new_account_name:'支付宝基金',market:'cn_fund',code:'005827',name:'易方达蓝筹精选混合',shares:1200,cost_amount:'2400.00',last_price:'2.0800',last_price_date:'2026-11-10',sync_opening_adjust:true});
+ inv.applyQuote(1,uid,h1.holding.id,{quote_date:'2026-11-11',price:2.1350,change_pct:2.64},{source:'auto'});
+ const h2=inv.createHolding(1,uid,{account_id:h1.holding.account_id,market:'cn_fund',code:'000198',name:'天弘余额宝货币',valuation_mode:'mmf',shares:30000,cost_amount:'30000.00',sync_opening_adjust:true});
+ inv.applyQuote(1,uid,h2.holding.id,{quote_date:'2026-11-11',price:0.3950},{source:'auto'});
+}

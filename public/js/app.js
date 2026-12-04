@@ -1052,7 +1052,7 @@
   }
 
   /* ============================ 交易详情弹窗（点列表行） ============================ */
-  const TXN_SOURCE_LABEL = { manual: '手动', ai_screenshot: 'AI 截图', ai_text: 'AI 文本', import: '导入', recurring: '定期记账', subscription: '订阅', goal: '储蓄存入', goal_withdraw: '储蓄取出', finance: '金融还款', advance: '部分代垫', advance_collection: '代垫回收' };
+  const TXN_SOURCE_LABEL = { manual: '手动', ai_screenshot: 'AI 截图', ai_text: 'AI 文本', import: '导入', recurring: '定期记账', subscription: '订阅', goal: '储蓄存入', goal_withdraw: '储蓄取出', finance: '金融还款', advance: '部分代垫', advance_collection: '代垫回收', investment: '投资交易', investment_pnl: '投资日盈亏' };
   const fmtCents = (c) => (Number(c) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   let detailVersion = 0;
@@ -1117,8 +1117,8 @@
         kv('来源', TXN_SOURCE_LABEL[t.source] || esc(t.source || '—'));
         kv('录入时间', esc(String(t.created_at || '').replace('T', ' ').slice(0, 16)));
 
-        const signCls = t.type === 'adjust' ? 'neutral' : (t.is_income ? 'income' : (t.is_expense ? 'expense' : 'neutral'));
-        const sign = t.type === 'adjust' ? '' : (t.is_income ? '+' : (t.is_expense ? '−' : ''));
+        const signCls = t.type === 'invest_pnl' ? (Number(t.amount_cents) > 0 ? 'income' : (Number(t.amount_cents) < 0 ? 'expense' : 'neutral')) : (t.type === 'adjust' ? 'neutral' : (t.is_income ? 'income' : (t.is_expense ? 'expense' : 'neutral')));
+        const sign = t.type === 'invest_pnl' ? (Number(t.amount_cents) > 0 ? '+' : '') : (t.type === 'adjust' ? '' : (t.is_income ? '+' : (t.is_expense ? '−' : '')));
         const atts = (data.attachments || []).map((a) =>
           '<figure><img data-zoom src="' + esc(a.url) + '" alt="' + esc(a.file_name) + '" loading="lazy"></figure>'
         ).join('');

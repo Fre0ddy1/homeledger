@@ -32,6 +32,10 @@ router.get('/accounts', auth.requireLogin, (req, res) => {
   for(const aid of profileSet)financeLinks.set(aid,'/finance/cards/'+aid);
   const managedAdvances=new Set(all('SELECT account_id FROM advance_accounts WHERE ledger_id=?',ledgerId).map(a=>Number(a.account_id)));
   for(const id of managedAdvances)financeLinks.set(id,'/advances');
+  const invHoldingCounts = new Map(
+    all('SELECT account_id, COUNT(*) AS cnt FROM investment_holdings WHERE ledger_id = ? AND is_archived = 0 GROUP BY account_id', ledgerId)
+      .map((r) => [Number(r.account_id), Number(r.cnt)])
+  );
   const recentRows = all(
     `SELECT t.id, t.type, t.amount_cents, t.currency, t.txn_date, t.txn_time, t.merchant, t.note, t.account_id, t.to_account_id,
             c.name AS category_name
@@ -59,6 +63,8 @@ router.get('/accounts', auth.requireLogin, (req, res) => {
       ...a,
       finance_bound: financeBound,
       finance_url: financeLinks.get(aid) || (isRevolvingCredit ? '/finance/cards/' + aid : null),
+      investment_url: a.type === 'investment' ? '/investments?account_id=' + aid : null,
+      holding_count: invHoldingCounts.get(aid) || 0,
       repay_url: repayUrl,
       flow: flowMap.get(aid) || { out: 0, inflow: 0 },
       recent_txns: recentByAccount.get(aid) || [],
@@ -228,9 +234,10 @@ router.get('/accounts/:id', auth.requireLogin, (req, res) => {
   const form = fd.txFormData(ledgerId, req.session.userId);
   const prof = get('SELECT * FROM credit_profiles WHERE ledger_id = ? AND account_id = ?', ledgerId, Number(acc.id));
   const creditMeta = require('../lib/finance/cards').creditMetrics(acc, prof);
+  const invData = acc.type === 'investment' ? require('../lib/investments').portfolio(ledgerId, { accountId: Number(acc.id) }) : null;
   res.render('account-detail', {
     title: `账户 · ${acc.name}`, activeNav: 'accounts', acc: { ...acc, ...creditMeta, has_credit_profile: !!prof }, f, result,
-    groups: txn.groupByDate(result.rows), form,
+    groups: txn.groupByDate(result.rows), form, invData,
     typeLabel: ACCOUNT_TYPE_MAP[acc.type]?.label || acc.type,
   });
 });

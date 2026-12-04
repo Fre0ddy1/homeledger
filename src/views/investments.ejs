@@ -1,0 +1,449 @@
+<div class="notice info mb16">
+  支持在投资账户下绑定<b>公募基金、A 股 / ETF、港股、美股及手工理财/黄金</b>。每日 <b>00:15 后</b>系统会自动拉取最新官方净值/收盘价（周末与节假日休市自动跳过），按持仓份额生成独立的<b>「投资盈亏」</b>账单：同步更新投资账户余额与家庭净资产，<b>不污染日常消费支出、消费预算与现金流</b>（仅买入/卖出资金划转计入现金流）。
+</div>
+
+<div class="grid grid-4 mb16">
+  <div class="stat">
+    <div class="label">持仓总市值（<%= baseCurrency %>）</div>
+    <div class="value amount"><%= helpers.money(summary.market_value_base_cents, baseCurrency) %></div>
+    <div class="delta"><%= summary.account_count %> 个投资账户 · <%= summary.holding_count %> 只持仓</div>
+  </div>
+  <div class="stat">
+    <div class="label">累计投入成本</div>
+    <div class="value amount"><%= helpers.money(summary.cost_base_cents, baseCurrency) %></div>
+    <div class="delta">按当前参考汇率折算本位币</div>
+  </div>
+  <div class="stat">
+    <div class="label">持仓总盈亏</div>
+    <div class="value amount <%= summary.total_pnl_base_cents > 0 ? 'income' : (summary.total_pnl_base_cents < 0 ? 'expense' : '') %>">
+      <%= summary.total_pnl_base_cents > 0 ? '+' : '' %><%= helpers.money(summary.total_pnl_base_cents, baseCurrency) %>
+    </div>
+    <div class="delta">
+      <% if (summary.total_pnl_pct !== null) { %>
+        累计收益率 <%= summary.total_pnl_pct >= 0 ? '+' : '' %><%= summary.total_pnl_pct.toFixed(2) %>%
+      <% } else { %>
+        暂无成本基数
+      <% } %>
+    </div>
+  </div>
+  <div class="stat">
+    <div class="label">最近一日盈亏</div>
+    <div class="value amount <%= summary.day_pnl_base_cents > 0 ? 'income' : (summary.day_pnl_base_cents < 0 ? 'expense' : '') %>">
+      <%= summary.day_pnl_base_cents > 0 ? '+' : '' %><%= helpers.money(summary.day_pnl_base_cents, baseCurrency) %>
+    </div>
+    <div class="delta">每日 0 点后按官方净值自动结算</div>
+  </div>
+</div>
+
+<% if (accounts.length || canWrite(ledger.role)) { %>
+<div class="card tight mb16">
+  <div class="row wrap between" style="gap:10px">
+    <div class="row wrap" style="gap:6px">
+      <a class="chip <%= !selectedAccountId ? 'primary' : '' %>" href="/investments">全部投资账户（<%= accounts.length %>）</a>
+      <% accounts.forEach(function(a){ %>
+        <a class="chip <%= Number(selectedAccountId) === Number(a.id) ? 'primary' : '' %>" href="/investments?account_id=<%= a.id %>"><%= a.icon %> <%= a.name %></a>
+      <% }); %>
+    </div>
+    <% if (canWrite(ledger.role) && holdings.length) { %>
+      <form method="post" action="/investments/sync" style="display:inline">
+        <input type="hidden" name="_csrf" value="<%= csrf %>">
+        <% if (selectedAccountId) { %><input type="hidden" name="account_id" value="<%= selectedAccountId %>"><input type="hidden" name="back_account_id" value="<%= selectedAccountId %>"><% } %>
+        <button class="btn btn-sm btn-primary" type="submit"><svg class="icon sm"><use href="#i-refresh-cw"></use></svg>立即同步全部净值</button>
+      </form>
+    <% } %>
+  </div>
+</div>
+<% } %>
+
+<div class="grid grid-main">
+  <div>
+    <% if (!holdings.length) { %>
+      <div class="card">
+        <div class="empty">
+          <span class="big">📈</span>还没有证券或基金持仓
+          <div class="small mt8">在右侧填写公募基金代码（如 005827）、A股/ETF（如 510300）、港股（00700）、美股（AAPL）或手工理财即可自动跟踪每日盈亏。</div>
+        </div>
+      </div>
+    <% } %>
+
+    <% byAccount.filter(function(g){ return !selectedAccountId || Number(g.id) === Number(selectedAccountId); }).forEach(function(accGroup){
+         if (!accGroup.holdings.length && !selectedAccountId) return; %>
+      <div class="card mb16">
+        <div class="card-head">
+          <h2><%= accGroup.icon %> <%= accGroup.name %></h2>
+          <div class="row wrap" style="gap:8px">
+            <span class="tiny muted">账户余额 <b class="amount" style="color:var(--text)"><%= helpers.money(accGroup.balance_cents, accGroup.currency) %></b></span>
+            <a class="btn btn-sm" href="/accounts/<%= accGroup.id %>">账户流水</a>
+          </div>
+        </div>
+
+        <% if (!accGroup.holdings.length) { %>
+          <div class="empty">该投资账户下暂未绑定持仓，请在右侧添加。</div>
+        <% } %>
+
+        <% accGroup.holdings.forEach(function(h){ %>
+          <div class="inv-holding-row">
+            <div class="inv-holding-head">
+              <div style="min-width:0">
+                <div class="row wrap" style="gap:6px">
+                  <b style="font-size:15px"><%= h.name %></b>
+                  <span class="chip"><%= h.code %></span>
+                  <span class="chip primary"><%= h.market_label %></span>
+                  <% if (h.valuation_mode === 'mmf') { %><span class="chip">货币基金</span><% } %>
+                  <% if (h.market !== 'manual') { %>
+                    <span class="chip <%= h.auto_sync ? 'income' : '' %>"><%= h.auto_sync ? '0点自动同步' : '已暂停自动' %></span>
+                  <% } %>
+                </div>
+                <div class="tiny muted mt8">
+                  <% if (h.last_price != null) { %>
+                    <%= h.valuation_mode === 'mmf' ? '最新万份收益' : '最新净值/现价' %> <b><%= h.last_price.toFixed(4) %></b> <%= h.currency %>
+                    <% if (h.last_price_date) { %>（<%= h.last_price_date %>）<% } %>
+                  <% } else { %>
+                    尚未同步净值
+                  <% } %>
+                  <% if (h.last_sync_error) { %>
+                    · <span class="expense">上次同步异常：<%= h.last_sync_error %></span>
+                  <% } %>
+                  <% if (h.note) { %> · <%= h.note %><% } %>
+                </div>
+              </div>
+              <div class="right">
+                <div class="amount" style="font-size:18px"><%= helpers.money(h.market_value_cents, h.currency) %></div>
+                <div class="tiny <%= h.last_pnl_cents > 0 ? 'income' : (h.last_pnl_cents < 0 ? 'expense' : 'muted') %>">
+                  最近日盈亏 <%= h.last_pnl_cents > 0 ? '+' : '' %><%= helpers.money(h.last_pnl_cents, h.currency) %>
+                </div>
+              </div>
+            </div>
+
+            <div class="inv-holding-kpis">
+              <div><div class="k">持有份额</div><div class="v"><%= h.shares %></div></div>
+              <div><div class="k">投入成本</div><div class="v"><%= helpers.money(h.cost_cents, h.currency) %></div></div>
+              <div>
+                <div class="k">累计盈亏</div>
+                <div class="v <%= h.total_pnl_cents > 0 ? 'income' : (h.total_pnl_cents < 0 ? 'expense' : '') %>">
+                  <%= h.total_pnl_cents > 0 ? '+' : '' %><%= helpers.money(h.total_pnl_cents, h.currency) %>
+                </div>
+              </div>
+              <div>
+                <div class="k">收益率</div>
+                <div class="v <%= h.total_pnl_pct > 0 ? 'income' : (h.total_pnl_pct < 0 ? 'expense' : '') %>">
+                  <%= h.total_pnl_pct !== null ? ((h.total_pnl_pct >= 0 ? '+' : '') + h.total_pnl_pct.toFixed(2) + '%') : '—' %>
+                </div>
+              </div>
+            </div>
+
+            <% if (canWrite(ledger.role)) { %>
+              <div class="row wrap mt12" style="gap:8px">
+                <% if (h.market !== 'manual') { %>
+                  <form method="post" action="/investments/holdings/<%= h.id %>/sync" style="display:inline">
+                    <input type="hidden" name="_csrf" value="<%= csrf %>">
+                    <% if (selectedAccountId) { %><input type="hidden" name="back_account_id" value="<%= selectedAccountId %>"><% } %>
+                    <button class="btn btn-sm btn-primary" type="submit">同步净值</button>
+                  </form>
+                <% } %>
+                <form method="post" action="/investments/holdings/<%= h.id %>/delete" style="display:inline" data-confirm="移除持仓「<%= h.name %>（<%= h.code %>）」？已生成的历史盈亏与交易账单会完整保留。">
+                  <input type="hidden" name="_csrf" value="<%= csrf %>">
+                  <% if (selectedAccountId) { %><input type="hidden" name="back_account_id" value="<%= selectedAccountId %>"><% } %>
+                  <button class="btn btn-sm btn-danger" type="submit">移除持仓</button>
+                </form>
+              </div>
+
+              <div class="grid grid-2 mt12" style="gap:10px">
+                <details class="v4-disclosure">
+                  <summary>加仓 / 减仓</summary>
+                  <div class="v4-disclosure-body">
+                    <form method="post" action="/investments/holdings/<%= h.id %>/trade" class="compact-form mt8">
+                      <input type="hidden" name="_csrf" value="<%= csrf %>">
+                      <% if (selectedAccountId) { %><input type="hidden" name="back_account_id" value="<%= selectedAccountId %>"><% } %>
+                      <div class="field">
+                        <label>方向</label>
+                        <select name="side">
+                          <option value="buy">加仓买入</option>
+                          <option value="sell">减仓卖出</option>
+                        </select>
+                      </div>
+                      <div class="field"><label>变动份额</label><input type="number" step="0.0001" min="0.0001" name="shares" placeholder="如 100" required></div>
+                      <div class="field"><label>成交金额（<%= h.currency %>）</label><input type="text" inputmode="decimal" name="amount" placeholder="1000.00" required></div>
+                      <div class="field"><label>交易日期</label><input type="date" name="date" value="<%= today %>"></div>
+                      <div class="field field-wide">
+                        <label>对应资金账户（选填，填则同步生成资金划转流水）</label>
+                        <select name="funding_account_id">
+                          <option value="">仅调整持仓份额，不建划转流水</option>
+                          <% fundingAccounts.forEach(function(fa){ %><option value="<%= fa.id %>"><%= fa.icon %> <%= fa.name %>（<%= fa.currency %>）</option><% }); %>
+                        </select>
+                      </div>
+                      <button class="btn btn-sm btn-primary" type="submit">确认交易</button>
+                    </form>
+                  </div>
+                </details>
+
+                <details class="v4-disclosure">
+                  <summary>手工更新净值 / 编辑持仓</summary>
+                  <div class="v4-disclosure-body">
+                    <form method="post" action="/investments/holdings/<%= h.id %>/quote" class="compact-form mt8">
+                      <input type="hidden" name="_csrf" value="<%= csrf %>">
+                      <% if (selectedAccountId) { %><input type="hidden" name="back_account_id" value="<%= selectedAccountId %>"><% } %>
+                      <div class="field"><label><%= h.valuation_mode === 'mmf' ? '每万份收益' : '最新净值 / 现价' %></label><input type="number" step="0.0001" min="0" name="price" value="<%= h.last_price != null ? h.last_price : '' %>" required></div>
+                      <div class="field"><label>净值日期</label><input type="date" name="quote_date" value="<%= today %>" required></div>
+                      <button class="btn btn-sm btn-primary" type="submit">录入净值并结算当日盈亏</button>
+                    </form>
+                    <form method="post" action="/investments/holdings/<%= h.id %>" class="compact-form mt12" style="padding-top:12px;border-top:1px solid var(--border)">
+                      <input type="hidden" name="_csrf" value="<%= csrf %>">
+                      <% if (selectedAccountId) { %><input type="hidden" name="back_account_id" value="<%= selectedAccountId %>"><% } %>
+                      <div class="field"><label>标的名称</label><input type="text" name="name" value="<%= h.name %>" required></div>
+                      <div class="field"><label>标的代码</label><input type="text" name="code" value="<%= h.code %>" required></div>
+                      <div class="field"><label>当前份额</label><input type="number" step="0.0001" min="0" name="shares" value="<%= h.shares %>"></div>
+                      <div class="field"><label>投入成本（<%= h.currency %>）</label><input type="text" inputmode="decimal" name="cost_amount" value="<%= (h.cost_cents / 100).toFixed(2) %>"></div>
+                      <% if (h.market !== 'manual') { %>
+                        <div class="field field-wide"><label class="check"><input type="checkbox" name="auto_sync" value="1" <%= h.auto_sync ? 'checked' : '' %>> 每日 0 点后自动同步净值并生成盈亏账单</label></div>
+                      <% } %>
+                      <button class="btn btn-sm" type="submit">保存持仓参数</button>
+                    </form>
+                  </div>
+                </details>
+              </div>
+            <% } %>
+          </div>
+        <% }); %>
+      </div>
+    <% }); %>
+
+    <% if (recentQuotes.length) { %>
+      <div class="card">
+        <div class="card-head">
+          <h2>最近净值同步与日盈亏账单</h2>
+          <span class="tiny muted">最近 <%= recentQuotes.length %> 条</span>
+        </div>
+        <div class="scroll-x">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>净值日期</th>
+                <th>标的</th>
+                <th class="num">净值 / 万份收益</th>
+                <th class="num">当日盈亏</th>
+                <th>关联账单</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% recentQuotes.forEach(function(q){ %>
+                <tr>
+                  <td class="nowrap"><%= q.quote_date %></td>
+                  <td><b><%= q.holding_name %></b> <span class="tiny muted"><%= q.code %> · <%= q.account_name %></span></td>
+                  <td class="num"><%= Number(q.price).toFixed(4) %> <%= q.currency %></td>
+                  <td class="num amount <%= q.pnl_cents > 0 ? 'income' : (q.pnl_cents < 0 ? 'expense' : 'muted') %>">
+                    <%= q.pnl_cents > 0 ? '+' : '' %><%= helpers.money(q.pnl_cents, q.currency) %>
+                  </td>
+                  <td>
+                    <% if (q.transaction_id) { %>
+                      <a class="btn btn-sm" href="/transactions/<%= q.transaction_id %>/edit">查看账单 #<%= q.transaction_id %></a>
+                    <% } else { %>
+                      <span class="tiny muted"><%= q.source === 'init' ? '基准净值' : '持平未建账单' %></span>
+                    <% } %>
+                  </td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    <% } %>
+  </div>
+
+  <% if (canWrite(ledger.role)) { %>
+  <div>
+    <div class="card sticky-side">
+      <div class="card-head"><h2>添加基金 / 证券持仓</h2></div>
+      <form method="post" action="/investments/holdings" id="inv-add-form" class="compact-form">
+        <input type="hidden" name="_csrf" value="<%= csrf %>">
+        <% if (selectedAccountId) { %><input type="hidden" name="back_account_id" value="<%= selectedAccountId %>"><% } %>
+
+        <div class="field field-wide">
+          <label>所属投资账户</label>
+          <select name="account_id" id="inv-account-id">
+            <option value="">＋ 新建一个投资账户（在下方填名称）</option>
+            <% accounts.forEach(function(a){ %>
+              <option value="<%= a.id %>" <%= (selectedAccountId && Number(selectedAccountId) === Number(a.id)) || (!selectedAccountId && accounts.length && Number(accounts[0].id) === Number(a.id)) ? 'selected' : '' %>><%= a.icon %> <%= a.name %>（<%= a.currency %>）</option>
+            <% }); %>
+          </select>
+        </div>
+
+        <div class="field field-wide <%= accounts.length ? 'hidden' : '' %>" id="inv-new-acc-wrap">
+          <label>新建投资账户名称</label>
+          <input type="text" name="new_account_name" id="inv-new-acc-name" placeholder="例如：支付宝基金 / 东方财富证券">
+        </div>
+
+        <div class="field">
+          <label>市场 / 类型</label>
+          <select name="market" id="inv-market">
+            <% markets.forEach(function(m){ %>
+              <option value="<%= m.key %>" data-currency="<%= m.currency %>" data-placeholder="<%= m.placeholder %>"><%= m.label %></option>
+            <% }); %>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>证券 / 基金代码</label>
+          <div class="row" style="gap:6px">
+            <input type="text" name="code" id="inv-code" placeholder="如 005827 / 110011" required style="flex:1;min-width:0">
+            <button type="button" class="btn btn-sm" id="inv-lookup-btn">查询</button>
+          </div>
+          <div class="tiny muted mt8" id="inv-lookup-msg"></div>
+        </div>
+
+        <div class="field">
+          <label>标的名称</label>
+          <input type="text" name="name" id="inv-name" placeholder="点击查询自动填入，或手动填写" required>
+        </div>
+
+        <div class="field">
+          <label>计价币种</label>
+          <select name="currency" id="inv-currency">
+            <% ['CNY','HKD','USD','EUR','JPY'].forEach(function(c){ %><option value="<%= c %>"><%= c %></option><% }); %>
+          </select>
+        </div>
+
+        <input type="hidden" name="valuation_mode" id="inv-val-mode" value="nav">
+
+        <div class="field">
+          <label>最新净值 / 单价（选填）</label>
+          <input type="number" step="0.0001" min="0" name="last_price" id="inv-price" placeholder="查询自动带出">
+        </div>
+
+        <div class="field">
+          <label>基准净值日期</label>
+          <input type="date" name="last_price_date" id="inv-price-date" value="<%= today %>">
+        </div>
+
+        <div class="field">
+          <label>投入成本金额</label>
+          <input type="text" inputmode="decimal" name="cost_amount" id="inv-cost" placeholder="例如 10000">
+        </div>
+
+        <div class="field">
+          <label>持有份额</label>
+          <div class="row" style="gap:6px">
+            <input type="number" step="0.0001" min="0" name="shares" id="inv-shares" placeholder="如 7305.67" required style="flex:1;min-width:0">
+            <button type="button" class="btn btn-sm" id="inv-calc-shares" title="按投入成本 ÷ 最新净值估算份额">估算</button>
+          </div>
+        </div>
+
+        <div class="field field-wide">
+          <label class="check"><input type="checkbox" name="auto_sync" id="inv-auto-sync" value="1" checked> 每日 0 点后自动拉取净值并生成盈亏账单</label>
+        </div>
+
+        <div class="field field-wide">
+          <label class="check"><input type="checkbox" name="create_buy_txn" id="inv-create-buy" value="1"> 同时记一笔「投资买入」资金划转（扣减出资账户余额）</label>
+        </div>
+
+        <div class="field field-wide hidden" id="inv-funding-wrap">
+          <label>出资账户</label>
+          <select name="funding_account_id">
+            <option value="">请选择出资资金账户…</option>
+            <% fundingAccounts.forEach(function(fa){ %><option value="<%= fa.id %>"><%= fa.icon %> <%= fa.name %>（<%= fa.currency %>）</option><% }); %>
+          </select>
+        </div>
+
+        <div class="field field-wide">
+          <label>备注（选填）</label>
+          <input type="text" name="note" placeholder="例如：定投核心仓位">
+        </div>
+
+        <button class="btn btn-primary btn-block" type="submit">添加持仓</button>
+      </form>
+    </div>
+  </div>
+  <% } %>
+</div>
+
+<script>
+(function(){
+  var accSel = document.getElementById('inv-account-id');
+  var newAccWrap = document.getElementById('inv-new-acc-wrap');
+  var newAccName = document.getElementById('inv-new-acc-name');
+  var marketSel = document.getElementById('inv-market');
+  var codeIn = document.getElementById('inv-code');
+  var lookupBtn = document.getElementById('inv-lookup-btn');
+  var lookupMsg = document.getElementById('inv-lookup-msg');
+  var nameIn = document.getElementById('inv-name');
+  var curSel = document.getElementById('inv-currency');
+  var priceIn = document.getElementById('inv-price');
+  var priceDateIn = document.getElementById('inv-price-date');
+  var valModeIn = document.getElementById('inv-val-mode');
+  var costIn = document.getElementById('inv-cost');
+  var sharesIn = document.getElementById('inv-shares');
+  var calcBtn = document.getElementById('inv-calc-shares');
+  var createBuy = document.getElementById('inv-create-buy');
+  var fundingWrap = document.getElementById('inv-funding-wrap');
+  var autoSync = document.getElementById('inv-auto-sync');
+
+  function syncNewAcc() {
+    if (!accSel || !newAccWrap) return;
+    var isNew = !accSel.value;
+    newAccWrap.classList.toggle('hidden', !isNew);
+    if (newAccName) newAccName.required = isNew;
+  }
+  if (accSel) { accSel.addEventListener('change', syncNewAcc); syncNewAcc(); }
+
+  if (createBuy && fundingWrap) {
+    createBuy.addEventListener('change', function(){ fundingWrap.classList.toggle('hidden', !createBuy.checked); });
+  }
+
+  function syncMarketUi() {
+    if (!marketSel) return;
+    var opt = marketSel.options[marketSel.selectedIndex];
+    if (opt && codeIn) codeIn.placeholder = opt.dataset.placeholder || '';
+    if (opt && curSel && opt.dataset.currency) {
+      curSel.value = opt.dataset.currency;
+      curSel._hlRefresh && curSel._hlRefresh();
+    }
+    var isManual = marketSel.value === 'manual';
+    if (lookupBtn) lookupBtn.disabled = isManual;
+    if (autoSync) {
+      autoSync.disabled = isManual;
+      if (isManual) autoSync.checked = false;
+    }
+  }
+  if (marketSel) { marketSel.addEventListener('change', syncMarketUi); syncMarketUi(); }
+
+  if (lookupBtn) {
+    lookupBtn.addEventListener('click', async function(){
+      var code = (codeIn.value || '').trim();
+      if (!code) { lookupMsg.textContent = '请先输入证券或基金代码'; return; }
+      lookupBtn.disabled = true;
+      lookupMsg.textContent = '正在查询官方行情…';
+      try {
+        var res = await fetch('/api/investments/lookup?market=' + encodeURIComponent(marketSel.value) + '&code=' + encodeURIComponent(code), { headers: { Accept: 'application/json' } });
+        var data = await res.json();
+        if (!res.ok || !data.ok || !data.quote) throw new Error(data.error || '未找到该标的');
+        var q = data.quote;
+        codeIn.value = q.code;
+        nameIn.value = q.name;
+        curSel.value = q.currency || 'CNY';
+        curSel._hlRefresh && curSel._hlRefresh();
+        valModeIn.value = q.valuation_mode || 'nav';
+        priceIn.value = q.price;
+        if (q.quote_date) {
+          priceDateIn.value = q.quote_date;
+          priceDateIn.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        lookupMsg.textContent = '已获取：' + q.name + ' · ' + (q.valuation_mode === 'mmf' ? '货币基金万份收益 ' : '净值/现价 ') + q.price + '（' + q.quote_date + '）';
+      } catch (e) {
+        lookupMsg.textContent = '查询失败：' + (e.message || e);
+      } finally {
+        lookupBtn.disabled = marketSel.value === 'manual';
+      }
+    });
+  }
+
+  if (calcBtn) {
+    calcBtn.addEventListener('click', function(){
+      var cost = Number(String(costIn.value || '').replace(/[^\d.]/g, ''));
+      var price = valModeIn.value === 'mmf' ? 1 : Number(priceIn.value);
+      if (cost > 0 && price > 0) {
+        sharesIn.value = (cost / price).toFixed(4);
+      }
+    });
+  }
+})();
+</script>

@@ -156,6 +156,7 @@ curl -sS "$HOMELEDGER_URL/api/open/transactions/recent?limit=10" -H "Authorizati
 | `GET /api/open/accounts` | 账户余额、净资产、信用额度汇总`credit_summary`及`type/type_label/transaction_types/used_cents/available_cents/utilization_pct/billing_mode/next_due_date` |
 | `GET /api/open/categories` / `GET /api/open/tags` | 有效分类扁平清单、标签；分类可用 `show=deleted` 查询已删除项 |
 | `GET /api/open/debts` / `GET /api/open/budgets` / `GET /api/open/goals` / `GET /api/open/subscriptions` / `GET /api/open/recurring` | 借钱台账 / 预算 / 目标 / 订阅 / 定期记账 |
+| `GET /api/open/investments` / `GET /api/open/investments/lookup?market=&code=` | 投资账户持仓汇总（可按 `account_id` 筛选）与证券/基金代码实时行情查询（支持 `cn_fund`/`cn_stock`/`hk_stock`/`us_stock`/`manual`） |
 | `GET /api/open/notifications` / `GET /api/open/notifications/rules` | 当前账号在绑定账本的通知 / 当天消费及信用卡提醒规则。订阅仍使用订阅自身的 `reminder_days` |
 | `GET /api/open/settings` | 站点与 AI 配置（API Key 永不回显，只有 `api_key_set`） |
 
@@ -177,6 +178,7 @@ curl -sS "$HOMELEDGER_URL/api/open/transactions/recent?limit=10" -H "Authorizati
 | `POST /api/open/goals` / `:id/deposit`（`amount` 负数为取出；`create_txn:true` 须传不同 `from_account_id` 与 `to_account_id`/目标已绑定账户，生成双账户 `transfer` 流水计入资金流出/流入而不计消费）/ `:id/delete` | 储蓄目标 |
 | `POST /api/open/subscriptions` / `:id` / `:id/charge` / `:id/skip` / `:id/toggle` / `:id/cancel` / `:id/delete` | 订阅扣费全生命周期 |
 | `POST /api/open/recurring` / `:id`（编辑规则并保留历史执行记录）/ `:id/run` / `:id/toggle` / `:id/delete` | 定期记账（`auto_post:true` 到期自动记账；执行须传`scheduled_date=next_run_at`，重试复用同一期日期） |
+| `POST /api/open/investments/holdings` / `:id` / `:id/trade` / `:id/quote` / `:id/delete`；`POST /api/open/investments/sync` | 投资持仓增改删、加仓/减仓交易、手工登记净值与立即同步行情；每日 00:15 后自动拉取净值并按 `(holding_id, quote_date)` 幂等生成 `type: "invest_pnl"` 日盈亏账单（更新投资账户余额与净资产，不计消费/预算与日常现金流） |
 
 ### 站点设置（仅站点管理员令牌）
 

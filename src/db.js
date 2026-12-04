@@ -548,6 +548,7 @@ if (migrated.length) console.log(`[db] 已补齐字段：${migrated.join('、')}
 db.exec('CREATE INDEX IF NOT EXISTS idx_txn_subscription ON transactions(subscription_id);');
 require('./lib/finance-schema').ensure(db,ensureColumn);
 require('./lib/advance-schema').ensure(db);
+require('./lib/investment-schema').ensure(db);
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_txn_refund_of ON transactions(ledger_id, refund_of_id);
   CREATE INDEX IF NOT EXISTS idx_txn_account ON transactions(ledger_id, account_id);
@@ -592,6 +593,7 @@ const TXN_TYPES = [
   { key: 'interest', label: '利息收入', icon: '🏦', color: '#52c41a', flow: 'in', group: '金融' },
   { key: 'invest_buy', label: '投资买入', icon: '📉', color: '#1677ff', flow: 'move', group: '投资' },
   { key: 'invest_sell', label: '投资卖出', icon: '📈', color: '#fa541c', flow: 'move', group: '投资' },
+  { key: 'invest_pnl', label: '投资盈亏', icon: '📊', color: '#0071e3', flow: 'adjust', group: '投资' },
   { key: 'adjust', label: '余额调整', icon: '⚖️', color: '#8c8c8c', flow: 'adjust', group: '其他' },
 ];
 const TXN_TYPE_MAP = Object.fromEntries(TXN_TYPES.map((t) => [t.key, t]));
@@ -806,6 +808,7 @@ function txnEffects(t, context) {
       push(t.account_id, a);
       break;
     case 'adjust':
+    case 'invest_pnl':
       push(t.account_id, a);
       break;
     default:
@@ -854,6 +857,7 @@ function init() {
   if (initialized) return;
   require('./lib/finance-schema').ensure(db,ensureColumn);
   require('./lib/advance-schema').ensure(db);
+  require('./lib/investment-schema').ensure(db);
   require('./lib/notification-schema').ensure(db, ensureColumn);
   // A restored pre-upgrade backup also needs the new category schema; module
   // top-level migrations only run once per process, while reopenDatabase doesn't.

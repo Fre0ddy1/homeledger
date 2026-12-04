@@ -151,6 +151,8 @@
                     <a class="btn btn-sm <%= a.is_credit ? 'btn-dark' : '' %>" href="<%= a.finance_url %>"><%= a.managed_advance ? '代垫与回收' : a.is_credit ? (a.billing_mode === 'revolving' ? '随时还款' : '账单与还款') : '贷款管理' %></a>
                   <% } else if (a.is_credit) { %>
                     <a class="btn btn-sm btn-dark" href="/finance">启用账单</a>
+                  <% } else if (a.investment_url) { %>
+                    <a class="btn btn-sm btn-primary" href="<%= a.investment_url %>">持仓与同步<%= a.holding_count ? ' (' + a.holding_count + ')' : '' %></a>
                   <% } %>
                   <% if(canWrite(ledger.role)){ %>
                     <button type="button" class="btn btn-sm acc-edit" data-id="<%= a.id %>">编辑</button>

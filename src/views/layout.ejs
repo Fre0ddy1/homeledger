@@ -57,6 +57,7 @@
       <div class="nav-group">
         <div class="nav-title">资产与计划</div>
         <a class="nav-item <%= activeNav === 'accounts' ? 'active' : '' %>" href="/accounts"><svg class="icon"><use href="#i-credit-card"></use></svg>账户管理</a>
+        <a class="nav-item <%= activeNav === 'investments' ? 'active' : '' %>" href="/investments"><svg class="icon"><use href="#i-trending-up"></use></svg>投资与持仓</a>
         <a class="nav-item <%= activeNav === 'budgets' ? 'active' : '' %>" href="/budgets"><svg class="icon"><use href="#i-target"></use></svg>预算管理</a>
         <a class="nav-item <%= ['subscriptions','recurring'].includes(activeNav) ? 'active' : '' %>" href="/subscriptions"><svg class="icon"><use href="#i-receipt"></use></svg>周期与订阅</a>
         <a class="nav-item <%= activeNav === 'finance' ? 'active' : '' %>" href="/finance"><svg class="icon"><use href="#i-credit-card"></use></svg>贷款与信用账户</a>

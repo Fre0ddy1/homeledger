@@ -10,6 +10,8 @@ function reject(message) {
 }
 function allowed(type, accountType, channel = 'ordinary') {
   if (channel === 'finance') return true;
+  if (type === 'invest_pnl') return accountType === 'investment';
+  if (channel === 'investment') return !DEBT.has(accountType) && !CREDIT.has(accountType);
   // 导入保留银行已发生的还款/放款事实，之后由金融服务关联核销。
   if (channel === 'import') {
     if (type === 'transfer' && (accountType === 'loan' || CREDIT.has(accountType))) return true;
@@ -25,7 +27,7 @@ function validate(ledgerId, type, accountId, toAccountId, channel = 'ordinary') 
     if(!id) continue;
     const a=get('SELECT type,is_archived FROM accounts WHERE id=? AND ledger_id=?',id,ledgerId);
     if(!a || a.is_archived) reject('请选择当前账本的有效账户');
-    if(!allowed(type,a.type,channel)) reject(type==='transfer'?'普通转账仅用于自有资产账户；信用卡、花呗/白条及贷款还款请使用“还款”入口':'该账户不能用于普通收支或借钱记账；信用卡与消费信用账户可用于消费和退款，贷款及应收应付请在对应台账操作');
+    if(!allowed(type,a.type,channel)) reject(type==='invest_pnl'?'投资盈亏仅支持记录在投资账户下':(type==='transfer'?'普通转账仅用于自有资产账户；信用卡、花呗/白条及贷款还款请使用“还款”入口':'该账户不能用于普通收支或借钱记账；信用卡与消费信用账户可用于消费和退款，贷款及应收应付请在对应台账操作'));
   }
 }
 const TYPES=['expense','income','refund','reimburse','fee','interest','transfer','lend','borrow','repay_pay','repay_receive','invest_buy','invest_sell','adjust'];

@@ -151,3 +151,29 @@ create/collect 必填稳定 operation_key，同请求重试复用原结果，同
 普通交易列表 `sort=created_desc|created_asc` 按完整录入时间排序；网页按录入日分组同时标实际交易日。`/transactions/recent` 默认最近录入，补记旧账也能找到。`date_desc/date_asc` 仍按发生日期。普通合并视图的金额筛选/排序按显示付款总额，账户筛选为 `component_view:true` 分项视图，保留真实分项金额。
 
 凑整收入按回款发生日计入收入，原付款日消费不变。回款撤销和恢复整体处理本金与差额；失败事务全部回滚。已结清后不能追加无本金收入，需要退回的款项不适用此模式。
+
+## 投资账户、证券/基金持仓与自动日盈亏
+
+投资持仓只能绑定在 `type="investment"` 账户下；同一投资账户支持挂多只证券或基金，也支持创建持仓时通过 `new_account_name` 顺带新建投资账户。
+
+支持市场 `market`：
+- `cn_fund`：公募基金（6 位代码，如 `005827` / `000198`；自动识别货币基金 `valuation_mode="mmf"` 按每万份收益计算日收益）
+- `cn_stock`：A 股 / 场内 ETF（6 位代码，如 `600519` / `510300` / `159915`）
+- `hk_stock`：港股（5 位代码，如 `00700`，按 `HKD` 汇率折算本位币）
+- `us_stock`：美股（代码如 `AAPL`，按 `USD` 汇率折算本位币）
+- `manual`：自定义手工净值标的（如银行理财、黄金克重，不自动抓取）
+
+核心口径：
+- 每日 00:15 后服务端调度器自动拉取 `auto_sync=1` 持仓的最新官方净值/收盘价，按 `(holding_id, quote_date)` 幂等计算日盈亏（休市日/已同步日期自动跳过，不重复入账）。
+- 日盈亏生成独立 `type="invest_pnl"`（投资盈亏，有符号正负金额，`source="investment_pnl"`）账单挂在所属投资账户下：自动更新投资账户余额与家庭净资产，**不计入**日常消费支出/收入、预算进度、消费预警与现金流流出。
+- 买入加仓传 `funding_account_id` 时生成 `invest_buy`（资金账户 → 投资账户）；卖出减仓传 `funding_account_id` 时生成 `transfer`（投资账户 → 资金账户，`source="investment"`），资金流准确归类为「投资转入 / 投资转回」。
+
+接口清单：
+- `GET /investments?account_id=`：返回 `summary`、按投资账户分组的 `byAccount`、`holdings` 及最近 20 条 `recentQuotes`。
+- `GET /investments/lookup?market=cn_fund&code=005827`：实时查询标的名称、净值/收盘价、日期与估值模式（`nav` / `mmf`）。
+- `POST /investments/holdings`：`{account_id|new_account_name, market, code, name?, currency?, valuation_mode?, shares, cost_amount|cost_cents, last_price?, last_price_date?, auto_sync?, create_buy_txn?, funding_account_id?, sync_opening_adjust?, note?}`。
+- `POST /investments/holdings/:id`：修改持仓名称、份额、成本、估值模式、自动同步开关与备注。
+- `POST /investments/holdings/:id/trade`：`{side:"buy"|"sell", shares, amount|amount_cents, funding_account_id?, date?, time?, note?}`。
+- `POST /investments/holdings/:id/quote`：`{quote_date|date, price, valuation_mode?, change_pct?}`；手工登记或覆盖同日净值（同日已有盈亏账单时先软删旧账单再重新生成，不重复累计余额）。
+- `POST /investments/sync`：可选 `{account_id?, holding_id?}` 立即拉取净值并生成日盈亏账单。
+- `POST /investments/holdings/:id/delete`：删除持仓记录（已生成的历史流水保留）。

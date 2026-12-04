@@ -1515,6 +1515,104 @@ for(const action of ['reverse','restore']){
   router.post('/advance-collections/:id/'+action,requireWrite,advanceWrite('collection.'+action,(lid,uid,req)=>advances[action==='reverse'?'reverseCollection':'restoreCollection'](lid,Number(req.params.id))));
 }
 
+/* ---------------------------- 投资账户与持仓 ---------------------------- */
+const investments = require('../lib/investments');
+const marketQuotes = require('../lib/market-quotes');
+
+router.get('/investments', (req, res) => {
+  const accountId = req.query.account_id ? Number(req.query.account_id) : null;
+  ok(res, investments.portfolio(req.openAuth.ledgerId, { accountId }));
+});
+
+router.get('/investments/lookup', async (req, res) => {
+  try {
+    const market = String(req.query.market || 'cn_fund').trim();
+    const code = String(req.query.code || '').trim();
+    if (!code) return bad(res, 400, '请提供证券或基金代码');
+    const q = await marketQuotes.fetchQuote(market, code);
+    if (!q) return bad(res, 404, '手工净值标的请直接填写当前价格');
+    ok(res, { quote: q });
+  } catch (e) {
+    bad(res, 400, e.message);
+  }
+});
+
+router.post('/investments/holdings', requireWrite, (req, res) => {
+  const { ledgerId, userId } = req.openAuth;
+  try {
+    const r = investments.createHolding(ledgerId, userId, req.body || {});
+    auth.audit(req, 'api.investment.holding.create', { ledgerId, entity: 'investment_holding', entityId: r.holding.id, detail: `${r.holding.code} ${r.holding.name}` });
+    ok(res, r);
+  } catch (e) {
+    bad(res, 400, e.message);
+  }
+});
+
+router.post('/investments/holdings/:id', requireWrite, (req, res) => {
+  const { ledgerId } = req.openAuth;
+  try {
+    const holding = investments.updateHolding(ledgerId, Number(req.params.id), req.body || {});
+    auth.audit(req, 'api.investment.holding.update', { ledgerId, entity: 'investment_holding', entityId: holding.id, detail: `${holding.code} ${holding.name}` });
+    ok(res, { holding });
+  } catch (e) {
+    bad(res, 400, e.message);
+  }
+});
+
+router.post('/investments/holdings/:id/trade', requireWrite, (req, res) => {
+  const { ledgerId, userId } = req.openAuth;
+  try {
+    const r = investments.tradeHolding(ledgerId, userId, Number(req.params.id), req.body || {});
+    auth.audit(req, 'api.investment.holding.trade', { ledgerId, entity: 'investment_holding', entityId: r.holding.id, detail: `${req.body?.side === 'sell' ? '卖出' : '买入'} ${r.holding.code}` });
+    ok(res, r);
+  } catch (e) {
+    bad(res, 400, e.message);
+  }
+});
+
+router.post('/investments/holdings/:id/quote', requireWrite, (req, res) => {
+  const { ledgerId, userId } = req.openAuth;
+  try {
+    const b = req.body || {};
+    const r = investments.applyQuote(ledgerId, userId, Number(req.params.id), {
+      quote_date: b.quote_date || b.date || todayStr(),
+      price: Number(b.price),
+      valuation_mode: b.valuation_mode,
+      change_pct: b.change_pct != null ? Number(b.change_pct) : null,
+    }, { source: 'manual' });
+    auth.audit(req, 'api.investment.holding.quote', { ledgerId, entity: 'investment_holding', entityId: Number(req.params.id), detail: `${r.quote_date} 净值 ${r.price}` });
+    ok(res, r);
+  } catch (e) {
+    bad(res, 400, e.message);
+  }
+});
+
+router.post('/investments/sync', requireWrite, async (req, res) => {
+  const { ledgerId, userId } = req.openAuth;
+  try {
+    const b = req.body || {};
+    const r = await investments.syncLedger(ledgerId, userId, {
+      accountId: b.account_id ? Number(b.account_id) : null,
+      holdingId: b.holding_id ? Number(b.holding_id) : null,
+    });
+    auth.audit(req, 'api.investment.sync', { ledgerId, detail: `同步 ${r.updated}/${r.total}（失败 ${r.failed}）` });
+    ok(res, r);
+  } catch (e) {
+    bad(res, 400, e.message);
+  }
+});
+
+router.post('/investments/holdings/:id/delete', requireWrite, (req, res) => {
+  const { ledgerId } = req.openAuth;
+  try {
+    const r = investments.deleteHolding(ledgerId, Number(req.params.id));
+    auth.audit(req, 'api.investment.holding.delete', { ledgerId, entity: 'investment_holding', entityId: Number(req.params.id), detail: r.name });
+    ok(res, r);
+  } catch (e) {
+    bad(res, 400, e.message);
+  }
+});
+
 /* ------------------------------- API 兜底 -------------------------------- */
 
 /** 路由内未捕获异常统一 JSON 500（不带会话上下文，落到网页错误页会渲染失败） */

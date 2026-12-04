@@ -38,6 +38,9 @@
     <% if (acc.is_credit) { %>
       <a class="btn btn-dark" href="<%= (acc.has_credit_profile || acc.billing_mode === 'revolving') ? ('/finance/cards/' + acc.id) : '/finance' %>"><%= acc.billing_mode === 'revolving' ? '去还款' : '账单与还款' %></a>
     <% } %>
+    <% if (acc.type === 'investment') { %>
+      <a class="btn btn-dark" href="/investments?account_id=<%= acc.id %>">管理持仓与净值同步<%= invData && invData.holdings.length ? ' (' + invData.holdings.length + ')' : '' %></a>
+    <% } %>
     <a class="btn" href="/accounts">返回账户列表</a>
     <span class="spacer"></span>
     <form method="get" action="/accounts/<%= acc.id %>" class="inline-form">

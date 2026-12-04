@@ -10,7 +10,7 @@ const { transactionValuation } = require('./fx');
 const INCOME_TYPES = ['income', 'interest', 'refund', 'reimburse'];
 /** 计入「支出」统计的类型（转账、借贷、投资不计入，避免虚增） */
 const EXPENSE_TYPES = ['expense', 'fee'];
-const PRINCIPAL_TYPES = ['transfer','lend','borrow','repay_receive','repay_pay','adjust','invest_buy','invest_sell'];
+const PRINCIPAL_TYPES = ['transfer','lend','borrow','repay_receive','repay_pay','adjust','invest_buy','invest_sell','invest_pnl'];
 
 const TXN_SELECT = `
 SELECT t.*,
@@ -239,10 +239,11 @@ function pickCategory(ledgerId, id) {
 function createTransaction(ledgerId,userId,d,options={}){return tx(()=>createTransactionUnchecked(ledgerId,userId,d,options));}
 function createTransactionUnchecked(ledgerId, userId, d, options) {
   const type = TXN_TYPE_MAP[d.type] ? d.type : 'expense';
-  // 余额调整（adjust）的金额是带符号的差额（调减为负），其余类型一律取绝对值
+  // 余额调整（adjust）与投资盈亏（invest_pnl）的金额为带符号差额（亏损/调减为负），其余类型取绝对值
   const isAdjust = type === 'adjust';
+  const isSigned = isAdjust || type === 'invest_pnl';
   const rawAmount = Math.round(Number(d.amount_cents) || 0);
-  const amount = isAdjust ? rawAmount : Math.abs(rawAmount);
+  const amount = isSigned ? rawAmount : Math.abs(rawAmount);
   if (!amount) throw new Error('金额必须大于 0');
   const currency = String(d.currency || 'CNY').toUpperCase();
   const accountId = pickAccount(ledgerId, d.account_id);
@@ -250,7 +251,7 @@ function createTransactionUnchecked(ledgerId, userId, d, options) {
   if (['expense', 'income', 'lend', 'borrow', 'repay_pay', 'repay_receive', 'fee', 'interest'].includes(type) && !accountId) {
     throw new Error('请选择账户');
   }
-  if (isAdjust && !accountId) throw new Error('余额调整需要指定账户');
+  if (isSigned && !accountId) throw new Error(isAdjust ? '余额调整需要指定账户' : '投资盈亏需要指定投资账户');
   if(isAdjust&&require('./finance/account-guard').bound(ledgerId,accountId))throw Error('金融账户余额由本金与实际流水维护，请在贷款与信用卡核对，不能直接调整余额');
   if (type === 'transfer' && (!accountId || !toAccountId)) throw new Error('转账需要选择转出与转入账户');
   if (type === 'transfer' && accountId === toAccountId) throw new Error('转出与转入账户不能相同');
@@ -305,7 +306,7 @@ function updateTransactionUnchecked(id, ledgerId, userId, d) {
     ? Number(existingCategory.id) : pickCategory(ledgerId, d.category_id);
   const type = TXN_TYPE_MAP[d.type] ? d.type : old.type;
   const rawAmount = Math.round(Number(d.amount_cents) || 0);
-  const amount = type === 'adjust' ? rawAmount : Math.abs(rawAmount);
+  const amount = (type === 'adjust' || type === 'invest_pnl') ? rawAmount : Math.abs(rawAmount);
   if (!amount) throw new Error('金额必须大于 0');
   const currency = String(d.currency || old.currency).toUpperCase();
   const accountId = pickAccount(ledgerId, d.account_id);
@@ -314,7 +315,7 @@ function updateTransactionUnchecked(id, ledgerId, userId, d) {
   if (['expense', 'income', 'lend', 'borrow', 'repay_pay', 'repay_receive', 'fee', 'interest'].includes(type) && !accountId) {
     throw new Error('请选择账户');
   }
-  if (type === 'adjust' && !accountId) throw new Error('余额调整需要指定账户');
+  if ((type === 'adjust' || type === 'invest_pnl') && !accountId) throw new Error(type === 'adjust' ? '余额调整需要指定账户' : '投资盈亏需要指定投资账户');
   if(type==='adjust'&&require('./finance/account-guard').bound(ledgerId,accountId))throw Error('金融账户不能通过调整流水改写余额，请在对应台账核对');
   if (type === 'transfer' && (!accountId || !toAccountId)) throw new Error('转账需要选择转出与转入账户');
   if (type === 'transfer' && accountId === toAccountId) throw new Error('转出与转入账户不能相同');

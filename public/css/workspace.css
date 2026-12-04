@@ -115,7 +115,7 @@ body { background: var(--bg); background-attachment: scroll; letter-spacing: -.0
 [data-page="home"] .page-body:not(:has(.dashboard-grid)) { max-width: 960px; }
 [data-page="reports"] { --page-width: none; }
 [data-page="calendar"], [data-page="budgets"], [data-page="goals"], [data-page="debts"], [data-page="members"] { --page-width: none; }
-[data-page="recurring"], [data-page="subscriptions"], [data-page="ai"] { --page-width: none; }
+[data-page="recurring"], [data-page="subscriptions"], [data-page="ai"], [data-page="investments"] { --page-width: none; }
 [data-page="settings"] { --page-width:1180px; }
 [data-page="settings"]:has(#admin:not(.hidden)) { --page-width:none; }
 [data-page="settings"] .page-body > #admin > .card { max-width:none; }
@@ -1055,4 +1055,33 @@ body:has(.entry-actionbar) .ai-fab { bottom:112px; }
 }
 .m-credit-due-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .m-credit-due-item .amount { margin-left: auto; white-space: nowrap; font-size: 12.5px; }
+
+/* Investment Holdings Cards & Disclosures */
+.inv-holding-row {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+.inv-holding-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.inv-holding-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px 18px;
+  align-items: start;
+}
+.inv-holding-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--card-2);
+}
+.inv-holding-kpis .k { font-size: 11px; color: var(--muted); }
+.inv-holding-kpis .v { font-size: 13.5px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .inv-holding-head { grid-template-columns: 1fr; }
+  .inv-holding-head .right { text-align: left; }
+  .inv-holding-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 

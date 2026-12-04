@@ -261,6 +261,7 @@ app.use('/advances', require('./src/routes/advances'));
 app.use('/', require('./src/routes/accounts'));
 app.use('/debts', require('./src/routes/borrowing').routerFactory());
 app.use('/finance', require('./src/routes/finance').routerFactory());
+app.use('/', require('./src/routes/investments'));
 app.use('/', require('./src/routes/planning'));
 app.use('/', require('./src/routes/subscriptions'));
 app.use('/', require('./src/routes/ai'));

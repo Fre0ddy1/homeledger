@@ -363,6 +363,17 @@ function runDaily() {
   return r;
 }
 
+function runInvestmentAutoSync() {
+  if (process.env.NODE_ENV === 'test' || process.env.DISABLE_INVESTMENT_SYNC === '1') return;
+  require('./investments').runScheduledSync().then((res) => {
+    if (res && (res.updated || res.failed)) {
+      console.log(`[scheduler] 投资净值同步完成：更新 ${res.updated} 只 / 失败 ${res.failed} 只`);
+    }
+  }).catch((e) => {
+    console.error('[scheduler] 投资净值同步失败:', e.message);
+  });
+}
+
 function initScheduler() {
   require('./notification-push').init();
   // 启动时先跑一次（补上次停机期间漏掉的周期账单与订阅扣费）
@@ -375,10 +386,12 @@ function initScheduler() {
         `提醒 ${sub.notified} / 预算预警 ${r.budgets} / 月末预测 ${r.forecasts} / 借贷提醒 ${r.debts} / 目标提醒 ${r.goals}`
       );
     }
+    runInvestmentAutoSync();
   }, 3000).unref?.();
 
   const timer = setInterval(() => {
     runDaily();
+    runInvestmentAutoSync();
   }, 30 * 60 * 1000);
   timer.unref?.();
   return timer;

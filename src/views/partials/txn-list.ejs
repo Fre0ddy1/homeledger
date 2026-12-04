@@ -29,7 +29,7 @@
         const editHref = '/transactions/'+t.id+'/edit?back='+encodeURIComponent(typeof currentUrl!=='undefined'?currentUrl:'/transactions');
         const writable = ledger && canWrite(ledger.role);
         const displayAmount = t.advance&&t.delta===undefined&&!t.component_view&&t.id===t.advance.primary_transaction_id?t.advance.total_cents:(t.advance_collection?.role==='principal'&&t.delta===undefined&&!t.component_view?t.advance_collection.total_cents:t.amount_cents);
-        const signedCents = t.type === 'adjust' ? Number(t.amount_cents || 0) : (t.is_income ? Number(displayAmount || 0) : (t.is_expense ? -Number(displayAmount || 0) : 0));
+        const signedCents = (t.type === 'adjust' || t.type === 'invest_pnl') ? Number(t.amount_cents || 0) : (t.is_income ? Number(displayAmount || 0) : (t.is_expense ? -Number(displayAmount || 0) : 0));
         const ab = acctBadge(t.account_name, t.account_type);
       %>
         <div class="txn <%= t.status === 'pending' ? 'pending' : '' %> <%= isLedgerTable ? 'txn-tabular' : '' %>" data-txn-id="<%= t.id %>" data-txn-signed="<%= signedCents %>" <%= unifiedAdvance?'data-advance-main':'' %> title="点击查看详情" tabindex="0" role="group" aria-label="交易记录，按回车查看详情">
@@ -87,6 +87,7 @@
               <% if (t.source === 'import') { %><span class="chip">导入</span><% } %>
               <% if (t.source === 'recurring') { %><span class="chip">周期</span><% } %>
               <% if (t.source === 'subscription') { %><span class="chip primary">订阅</span><% } %>
+              <% if (t.source === 'investment_pnl') { %><span class="chip primary">日盈亏</span><% } %>
             </div>
             <% } %>
           </div>
@@ -134,6 +135,7 @@
                 <% if (t.source === 'import') { %><span class="chip">导入</span><% } %>
                 <% if (t.source === 'recurring') { %><span class="chip">周期</span><% } %>
                 <% if (t.source === 'subscription') { %><span class="chip primary">订阅</span><% } %>
+                <% if (t.source === 'investment_pnl') { %><span class="chip primary">日盈亏</span><% } %>
               </div>
               <div class="txn-col-time">
                 <% if (t.txn_time_label) { %>
@@ -144,8 +146,10 @@
               </div>
             </div>
           <% } %>
-          <div class="txn-amt amount <%= t.type === 'adjust' ? 'neutral' : (t.is_income ? 'income' : (t.is_expense ? 'expense' : 'neutral')) %>">
-            <% if (t.type === 'adjust') { %>
+          <div class="txn-amt amount <%= t.type === 'invest_pnl' ? (Number(t.amount_cents) > 0 ? 'income' : (Number(t.amount_cents) < 0 ? 'expense' : 'neutral')) : (t.type === 'adjust' ? 'neutral' : (t.is_income ? 'income' : (t.is_expense ? 'expense' : 'neutral'))) %>">
+            <% if (t.type === 'invest_pnl') { %>
+              <%= Number(t.amount_cents) > 0 ? '+' : '' %><%= helpers.fmtAmount(t.amount_cents) %>
+            <% } else if (t.type === 'adjust') { %>
               <%= helpers.fmtAmount(t.amount_cents) %>
             <% } else if (t.is_income) { %>
               +<%= helpers.fmtAmount(displayAmount) %>
