@@ -296,15 +296,38 @@ function safeExternalUrl(v) {
 }
 
 /** 统一账户品牌徽标（账户卡面、账单侧栏、流水列表共用） */
+const bankLogos = require('./bank-logos');
+const catIcons = require('./category-icons');
+
+/** 渲染分类图标 HTML：支持传统 Emoji 与 Lucide 矢量 SVG（svg:<key>） */
+function catIconHtml(icon, fallback = '🏷️') {
+  const s = String(icon || '').trim();
+  if (catIcons.isSvgIcon(s)) {
+    const key = s.slice(4);
+    return `<svg class="cat-svg-icon" aria-hidden="true"><use href="#c-${key}"></use></svg>`;
+  }
+  return esc(s || fallback);
+}
+
+/** 渲染分类图标纯文本（用于 <option> 下拉与纯文本场景，避免透出 svg:xxx 内部标识） */
+function catIconText(icon, fallback = '') {
+  const s = String(icon || '').trim();
+  if (!s || s.startsWith('svg:')) return fallback;
+  return s;
+}
 function accountBrand(accOrName, optType) {
   const a = typeof accOrName === 'object' && accOrName !== null
     ? accOrName
     : { name: accOrName, type: optType };
   const name = String(a.name || '');
-  const full = name + String(a.institution || '');
+  const full = name + ' ' + String(a.institution || '');
   const type = String(a.type || '');
+  const logo = bankLogos.detectLogo(a);
+
   let brandClass = 'brand-liquid';
-  if (/花呗/.test(full)) brandClass = 'brand-huabei';
+  if (logo && ['huabei', 'baitiao', 'fenfu', 'meituan', 'douyin'].includes(logo.key)) {
+    brandClass = 'brand-' + logo.key;
+  } else if (/花呗/.test(full)) brandClass = 'brand-huabei';
   else if (/白条/.test(full)) brandClass = 'brand-baitiao';
   else if (/分付/.test(full)) brandClass = 'brand-fenfu';
   else if (/美团月付/.test(full)) brandClass = 'brand-meituan';
@@ -312,25 +335,29 @@ function accountBrand(accOrName, optType) {
   else if (type === 'credit') brandClass = 'brand-credit';
 
   let badgeClass = 'bg-neutral';
-  let ch = name.slice(0, 1) || '账';
+  let ch = logo ? logo.short : (name.slice(0, 1) || '账');
   if (/花呗/.test(name)) { badgeClass = 'bg-huabei'; ch = '花'; }
   else if (/白条/.test(name)) { badgeClass = 'bg-baitiao'; ch = '白'; }
   else if (/分付/.test(name)) { badgeClass = 'bg-fenfu'; ch = '分'; }
   else if (/美团月付/.test(name)) { badgeClass = 'bg-meituan'; ch = '美'; }
   else if (/抖音月付/.test(name)) { badgeClass = 'bg-douyin'; ch = '抖'; }
-  else if (type === 'credit') { badgeClass = 'bg-card'; ch = '信'; }
-  else if (type === 'credit_line') { badgeClass = 'bg-huabei'; ch = '用'; }
-  else if (type === 'virtual') { badgeClass = 'bg-alipay'; ch = /微信/.test(name) ? '微' : '支'; }
-  else if (type === 'debit') { badgeClass = 'bg-bank'; ch = '银'; }
+  else if (type === 'credit') { badgeClass = 'bg-card'; if (!logo) ch = '信'; }
+  else if (type === 'credit_line') { badgeClass = 'bg-huabei'; if (!logo) ch = '用'; }
+  else if (type === 'virtual') { badgeClass = 'bg-alipay'; if (!logo) ch = /微信/.test(name) ? '微' : '支'; }
+  else if (type === 'debit') { badgeClass = 'bg-bank'; if (!logo) ch = '银'; }
 
-  const squircleChar = /花呗/.test(name) ? '花'
+  const squircleChar = logo ? logo.short
+    : /花呗/.test(name) ? '花'
     : /白条/.test(name) ? '白'
     : /分付/.test(name) ? '分'
     : /美团月付/.test(name) ? '美'
     : /抖音月付/.test(name) ? '抖'
     : (a.icon || '💳');
 
-  return { brandClass, badgeClass, cls: badgeClass, ch, char: ch, squircleChar };
+  return {
+    brandClass, badgeClass, cls: badgeClass, ch, char: ch, squircleChar,
+    logo: logo ? { ...logo, innerHtml: bankLogos.renderInnerHtml(logo) } : null,
+  };
 }
 
 
@@ -341,6 +368,6 @@ module.exports = {
   monthLabel, monthShort, lastMonths, monthDays, firstWeekday,
   pct, clamp, esc, truncate, colorFor, initials, uid, toBase, barPct,
   auditAction, auditTarget, auditDetail, avatarUrl, jsonForScript, safeColor, safeExternalUrl,
-  accountBrand,
+  accountBrand, catIconHtml, catIconText,
   PALETTE,
 };

@@ -10,7 +10,7 @@
       <div class="composition-list">
       <% items.forEach(function(c){ %>
         <a class="composition-item" href="/reports?basis=<%= basis %>&amp;kind=<%= kind %>&amp;preset=month&amp;month=<%= encodeURIComponent(month) %>&amp;top=<%= encodeURIComponent(c.name) %>">
-          <span class="composition-name"><%= c.icon %> <%= c.name %></span><span class="amount"><%= helpers.fmtAmount(c.total) %></span><span class="composition-share muted"><%= total > 0 ? (c.total/total*100).toFixed(1) : '0.0' %>%</span>
+          <span class="composition-name"><span class="cat-ico-inline" style="color:<%= helpers.safeColor(c.color) %>"><%- helpers.catIconHtml(c.icon) %></span> <%= c.name %></span><span class="amount"><%= helpers.fmtAmount(c.total) %></span><span class="composition-share muted"><%= total > 0 ? (c.total/total*100).toFixed(1) : '0.0' %>%</span>
         </a>
       <% }); %>
       </div>

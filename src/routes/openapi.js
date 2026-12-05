@@ -436,8 +436,11 @@ router.get('/accounts', (req, res) => {
     net: overview.net, assets: overview.assets, liabilities: overview.liabilities,
     currency: overview.currency, unvalued_currencies: overview.unvaluedCurrencies,
     credit_summary: overview.creditSummary,
-    accounts: overview.accounts.map((a) => ({
-      id: a.id, name: a.name, type: a.type, type_label: ACCOUNT_TYPE_MAP[a.type]?.label || '其他', icon: a.icon, currency: a.currency,
+    accounts: overview.accounts.map((a) => {
+      const logo = require('../lib/bank-logos').detectLogo(a);
+      return {
+      id: a.id, name: a.name, type: a.type, type_label: ACCOUNT_TYPE_MAP[a.type]?.label || '其他', icon: a.icon,
+      logo_key: a.logo_key || null, logo_name: logo ? logo.name : null, currency: a.currency,
       transaction_types:require('../lib/account-policy').decorate([a])[0].transaction_types.split(',').filter(Boolean),
       balance_cents: Number(a.balance_cents), initial_cents: Number(a.initial_cents),
       credit_limit: a.credit_limit ? Number(a.credit_limit) : null,
@@ -448,7 +451,7 @@ router.get('/accounts', (req, res) => {
       due_month_offset: a.is_credit ? a.due_month_offset : null,
       next_due_date: a.is_credit ? a.next_due_date : null,
       bill_day: a.bill_day, due_day: a.due_day, is_archived: !!a.is_archived,
-    })),
+    }; }),
   });
 });
 
@@ -872,11 +875,12 @@ router.post('/accounts', requireWrite, (req, res) => {
   const billDay = isCredit && billingMode === 'statement' && body.bill_day ? Number(body.bill_day) : null;
   const dueDay = isCredit && billingMode === 'statement' && body.due_day ? Number(body.due_day) : null;
   const dueOffset = isCredit && body.due_month_offset != null ? Number(body.due_month_offset) : 1;
+  const logoKey = require('../lib/bank-logos').normalizeLogoKey(body.logo_key);
   const info = run(
-    `INSERT INTO accounts (ledger_id, name, type, icon, currency, initial_cents, balance_cents, credit_limit,
+    `INSERT INTO accounts (ledger_id, name, type, icon, logo_key, currency, initial_cents, balance_cents, credit_limit,
       bill_day, due_day, billing_mode, due_month_offset, institution, note, include_in_net, sort_order, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    ledgerId, name.slice(0, 30), type, String(body.icon || dbMod.ACCOUNT_TYPE_MAP[type].icon).slice(0, 8), body.currency || 'CNY',
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ledgerId, name.slice(0, 30), type, String(body.icon || dbMod.ACCOUNT_TYPE_MAP[type].icon).slice(0, 8), logoKey, body.currency || 'CNY',
     initial, initial,
     body.credit_limit ? cents(body.credit_limit) : (body.credit_limit_cents != null ? Math.round(Number(body.credit_limit_cents)) : null),
     billDay, dueDay, billingMode, Number.isInteger(dueOffset) && dueOffset >= 0 && dueOffset <= 2 ? dueOffset : 1,
@@ -889,7 +893,7 @@ router.post('/accounts', requireWrite, (req, res) => {
     try { require('../lib/finance/cards').configure(ledgerId, info.lastInsertRowid, { bill_day: billDay, due_day: dueDay, due_month_offset: dueOffset, remind_enabled: 1 }); } catch (_) {}
   }
   auth.audit(req, 'api.account.create', { ledgerId, entity: 'account', entityId: info.lastInsertRowid, detail: name });
-  ok(res, { id: Number(info.lastInsertRowid), type, billing_mode: isCredit ? billingMode : null });
+  ok(res, { id: Number(info.lastInsertRowid), type, logo_key: logoKey, billing_mode: isCredit ? billingMode : null });
 });
 
 function findAccount(req, res) {
@@ -909,12 +913,16 @@ router.post('/accounts/:id', requireWrite, (req, res) => {
   const isCredit = dbMod.isCreditAccountType(nextType);
   const billingMode = isCredit ? (body.billing_mode === 'revolving' ? 'revolving' : (body.billing_mode === 'statement' ? 'statement' : (acc.billing_mode || 'statement'))) : 'statement';
   const dueOffset = body.due_month_offset != null ? Number(body.due_month_offset) : (acc.due_month_offset ?? 1);
+  const nextLogoKey = body.logo_key !== undefined
+    ? require('../lib/bank-logos').normalizeLogoKey(body.logo_key)
+    : (acc.logo_key || null);
   run(
-    `UPDATE accounts SET name=?, type=?, icon=?, currency=?, initial_cents=?, credit_limit=?, bill_day=?, due_day=?,
+    `UPDATE accounts SET name=?, type=?, icon=?, logo_key=?, currency=?, initial_cents=?, credit_limit=?, bill_day=?, due_day=?,
       billing_mode=?, due_month_offset=?, institution=?, note=?, include_in_net=? WHERE id=?`,
     String(body.name || acc.name).slice(0, 30),
     nextType,
     body.icon ? String(body.icon).slice(0, 8) : acc.icon,
+    nextLogoKey,
     body.currency || acc.currency,
     body.initial_balance != null ? cents(body.initial_balance) : (body.initial_cents != null ? Math.round(Number(body.initial_cents) || 0) : Number(acc.initial_cents)),
     body.credit_limit != null ? (body.credit_limit === '' || body.credit_limit === null ? null : cents(body.credit_limit)) : acc.credit_limit,

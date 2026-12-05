@@ -1202,9 +1202,13 @@
         const placeholder = $('#txnInspectorEmpty');
         const mask = document.createElement('div');
         mask.className = inline ? 'inspector-detail' : 'modal-mask';
-        mask.innerHTML =
+          const catIconRaw = t.category_icon || t.type_icon || '';
+          const catIconRendered = /^svg:[a-z0-9-]+$/.test(catIconRaw)
+            ? '<span class="cat-ico-inline" style="color:' + esc(t.category_color || 'currentColor') + '"><svg class="cat-svg-icon" aria-hidden="true"><use href="#c-' + catIconRaw.slice(4) + '"></use></svg></span>'
+            : esc(catIconRaw);
+          mask.innerHTML =
           '<div class="modal txn-detail" ' + (inline ? 'role="region" aria-label="账单详情"' : 'role="dialog" aria-modal="true" aria-label="账单详情"') + '>' +
-            '<div class="modal-title">' + esc(t.category_icon || t.type_icon) + ' ' + esc(t.type === 'transfer' ? '转账' : (t.category_name || t.type_label)) + '</div>' +
+            '<div class="modal-title">' + catIconRendered + ' ' + esc(t.type === 'transfer' ? '转账' : (t.category_name || t.type_label)) + '</div>' +
             '<div class="txn-detail-amt amount ' + signCls + '">' + sign + fmtCents(t.advance?.total_cents??(t.advance_collection?.role==='principal'?t.advance_collection.total_cents:t.amount_cents)) + (t.currency !== 'CNY' ? ' <span class="tiny muted">' + esc(t.currency) + '</span>' : '') + '</div>' +
             '<div class="modal-body">' + rows.join('') +
               (atts ? '<div class="txn-detail-att tiny muted">附件（点击放大）</div><div class="gallery txn-detail-gallery">' + atts + '</div>' : '') +
@@ -1986,7 +1990,11 @@
       const input=$('[name=icon]',picker),preview=$('.category-icon-preview',picker),choices=$('.category-icon-choices',picker);
       function render(){
         const value=input.value||picker.dataset.fallbackIcon;
-        preview.textContent=value;
+        if (/^svg:[a-z0-9-]+$/.test(value)) {
+          preview.innerHTML='<svg class="cat-svg-icon" aria-hidden="true"><use href="#c-'+value.slice(4)+'"></use></svg>';
+        } else {
+          preview.textContent=value;
+        }
         $$('[data-icon-choice]',picker).forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.iconChoice===value)));
       }
       choices.classList.remove('hidden');

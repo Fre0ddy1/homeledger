@@ -241,11 +241,11 @@
           <% ['expense','income'].forEach(function(kind){const tree=kind==='expense'?form.expenseTree:form.incomeTree;const selectedRoot=tree.find(root=>Number(root.id)===Number(t.category_id)||root.children.some(c=>Number(c.id)===Number(t.category_id)))||tree[0]; %>
           <div class="cat-section <%= kind===catKind?'':'hidden' %>" data-cat-kind="<%= kind %>">
             <div class="category-parent-grid mb16" aria-label="一级分类">
-              <% tree.forEach(root=>{ %><button type="button" class="chip cat-parent <%= root===selectedRoot?'primary':'' %>" data-root="<%= root.id %>" aria-pressed="<%= root===selectedRoot %>"><%= root.icon %> <%= root.name %></button><% }); %>
+              <% tree.forEach(root=>{ %><button type="button" class="chip cat-parent <%= root===selectedRoot?'primary':'' %>" data-root="<%= root.id %>" aria-pressed="<%= root===selectedRoot %>"><span class="cat-ico-inline"><%- helpers.catIconHtml(root.icon) %></span> <%= root.name %></button><% }); %>
             </div>
             <% tree.forEach(root=>{ %><div class="cat-group <%= root===selectedRoot?'':'hidden' %>" data-root="<%= root.id %>">
-              <h3 class="small muted mb12"><%= root.icon %> <%= root.name %></h3><div class="cat-grid">
-              <% root.children.concat([root]).forEach(c=>{const path=root.name+(c.id===root.id?'（不细分）':'/'+c.name); %><button type="button" class="cat-item <%= Number(t.category_id)===Number(c.id)?'selected':'' %>" data-id="<%= c.id %>" data-root="<%= root.id %>" data-kind="<%= kind %>" data-path="<%= path %>"><span class="ci"><%= c.icon %></span><span><%= c.id===root.id?'不细分':c.name %></span></button><% }); %>
+              <h3 class="small muted mb12"><span class="cat-ico-inline" style="color:<%= helpers.safeColor(root.color) %>"><%- helpers.catIconHtml(root.icon) %></span> <%= root.name %></h3><div class="cat-grid">
+              <% root.children.concat([root]).forEach(c=>{const path=root.name+(c.id===root.id?'（不细分）':'/'+c.name); %><button type="button" class="cat-item <%= Number(t.category_id)===Number(c.id)?'selected':'' %>" data-id="<%= c.id %>" data-root="<%= root.id %>" data-kind="<%= kind %>" data-path="<%= path %>"><span class="ci" style="color:<%= helpers.safeColor(c.color || root.color) %>"><%- helpers.catIconHtml(c.icon) %></span><span><%= c.id===root.id?'不细分':c.name %></span></button><% }); %>
               </div></div><% }); %>
           </div><% }); %>
         </div>

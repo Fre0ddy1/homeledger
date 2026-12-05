@@ -100,7 +100,7 @@
       <div class="tiny muted mt8">点分类名可下钻查看该分类下的二级明细</div>
       <div class="row wrap mt8" style="gap:6px">
         <% cats.slice(0, 8).forEach(function(c){ %>
-          <a class="chip" href="/reports?basis=consumption&preset=<%= range.preset %>&month=<%= range.month || '' %>&from=<%= range.start %>&to=<%= range.end %>&year=<%= range.start.slice(0,4) %>&kind=<%= kind %>&top=<%= encodeURIComponent(c.name) %>"><%= c.icon %> <%= c.name %></a>
+          <a class="chip" href="/reports?basis=consumption&preset=<%= range.preset %>&month=<%= range.month || '' %>&from=<%= range.start %>&to=<%= range.end %>&year=<%= range.start.slice(0,4) %>&kind=<%= kind %>&top=<%= encodeURIComponent(c.name) %>"><span class="cat-ico-inline" style="color:<%= helpers.safeColor(c.color) %>"><%- helpers.catIconHtml(c.icon) %></span> <%= c.name %></a>
         <% }); %>
       </div>
     <% } %>

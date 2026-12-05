@@ -7,7 +7,7 @@
       <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="return_to" value="<%= categoryBack %>">
       <div class="field"><label for="new-cat-name">分类名称</label><input id="new-cat-name" name="name" type="text" placeholder="例如：咖啡时光" maxlength="20" required></div>
       <div class="field"><label for="new-cat-kind">收支类型</label><select id="new-cat-kind" name="kind"><option value="expense" <%= categoryKind==='expense'?'selected':'' %>>支出</option><option value="income" <%= categoryKind==='income'?'selected':'' %>>收入</option></select></div>
-      <div class="field"><label for="new-cat-parent">所属一级分类</label><select id="new-cat-parent" name="parent_id"><option value="">作为一级分类</option><% [{title:'支出',tree:expenseTree},{title:'收入',tree:incomeTree}].forEach(function(sec){ %><optgroup label="<%= sec.title %>"><% sec.tree.forEach(function(r){ %><option value="<%= r.id %>" <%= selectedGroup && Number(selectedGroup.id)===Number(r.id)?'selected':'' %>><%= r.icon %> <%= r.name %></option><% }); %></optgroup><% }); %></select></div>
+      <div class="field"><label for="new-cat-parent">所属一级分类</label><select id="new-cat-parent" name="parent_id"><option value="">作为一级分类</option><% [{title:'支出',tree:expenseTree},{title:'收入',tree:incomeTree}].forEach(function(sec){ %><optgroup label="<%= sec.title %>"><% sec.tree.forEach(function(r){ %><option value="<%= r.id %>" <%= selectedGroup && Number(selectedGroup.id)===Number(r.id)?'selected':'' %>><%= helpers.catIconText(r.icon) ? (helpers.catIconText(r.icon) + ' ') : '' %><%= r.name %></option><% }); %></optgroup><% }); %></select></div>
       <%- include('partials/category-icon-picker',{fieldId:'new-cat-icon',iconValue:'🏷️'}) %>
       <div class="field"><label for="new-cat-color">颜色</label><input id="new-cat-color" name="color" type="color" value="#0071e3"></div>
       <button class="btn btn-primary" type="submit">创建分类</button>
@@ -23,13 +23,13 @@
 <% if(showDeleted) { %>
 <section class="card"><div class="card-head"><h2>已删除分类</h2></div>
 <% if(!deletedCategories.length){ %><div class="empty">还没有删除的分类</div><% } %>
-<% deletedCategories.forEach(function(c){ %><div class="category-deleted-row"><div><b><%= c.icon %> <%= c.parent_name ? c.parent_name+' / ' : '' %><%= c.name %></b><p class="tiny muted mt8"><%= c.kind==='income'?'收入':'支出' %> · <%= c.deleted_at || '此前已归档' %><%= c.parent_archived ? ' · 请先恢复一级分类' : '' %></p></div>
+<% deletedCategories.forEach(function(c){ %><div class="category-deleted-row"><div><b><span class="cat-ico-inline" style="color:<%= helpers.safeColor(c.color) %>"><%- helpers.catIconHtml(c.icon) %></span> <%= c.parent_name ? c.parent_name+' / ' : '' %><%= c.name %></b><p class="tiny muted mt8"><%= c.kind==='income'?'收入':'支出' %> · <%= c.deleted_at || '此前已归档' %><%= c.parent_archived ? ' · 请先恢复一级分类' : '' %></p></div>
 <% if(ledger && canWrite(ledger.role)){ %><form method="post" action="/categories/<%= c.id %>/restore"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="return_to" value="/categories?show=deleted"><button class="btn btn-sm" <%= c.parent_archived ? 'disabled' : '' %>>恢复</button></form><% } %></div><% }); %>
 </section>
 <% } else { %>
 <div class="category-workspace" data-focus-category="<%= categoryFocus || '' %>" data-sorting="<%= sorting %>">
   <nav class="category-navigation" aria-label="一级分类"><div class="category-navigation-label">选择一级分类</div>
-    <% activeTree.forEach(function(r,index){ %><div class="category-nav-item" <% if(sorting){ %>id="category-order-<%= r.id %>" tabindex="-1"<% } %>><a href="/categories?kind=<%= categoryKind %>&amp;group=<%= r.id %><%= sorting?'&sort=1':'' %>" <%- selectedGroup && Number(selectedGroup.id)===Number(r.id)?'aria-current="page"':'' %>><span><%= r.icon %></span><span><%= r.name %></span><span class="count"><%= r.children.length %></span></a><% if(sorting){ %><%- include('partials/category-order-actions',{node:r,siblings:activeTree,index}) %><% } %></div><% }); %>
+    <% activeTree.forEach(function(r,index){ %><div class="category-nav-item" <% if(sorting){ %>id="category-order-<%= r.id %>" tabindex="-1"<% } %>><a href="/categories?kind=<%= categoryKind %>&amp;group=<%= r.id %><%= sorting?'&sort=1':'' %>" <%- selectedGroup && Number(selectedGroup.id)===Number(r.id)?'aria-current="page"':'' %>><span class="cat-ico-inline" style="color:<%= helpers.safeColor(r.color) %>"><%- helpers.catIconHtml(r.icon) %></span><span><%= r.name %></span><span class="count"><%= r.children.length %></span></a><% if(sorting){ %><%- include('partials/category-order-actions',{node:r,siblings:activeTree,index}) %><% } %></div><% }); %>
   </nav>
   <section class="category-stage" aria-label="当前分类">
     <% if(selectedGroup){ %>

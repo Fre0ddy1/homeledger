@@ -7,6 +7,14 @@ const txn = require('../lib/txn');
 const fd = require('../lib/formdata');
 const u = require('../lib/util');
 const categories = require('../lib/categories');
+const bankLogos = require('../lib/bank-logos');
+
+const ASSET_PRESETS = [
+  { key: 'debit_bank', name: '招商银行储蓄卡', institution: '招商银行', type: 'debit', typeLabel: '储蓄卡', icon: '🏦', logo_key: 'cmb', hint: '日常工资卡 · 正数资产账户' },
+  { key: 'wechat_pay', name: '微信零钱', institution: '财付通', type: 'virtual', typeLabel: '支付账户', icon: '📱', logo_key: 'wechat', hint: '微信余额/零钱通 · 资产账户' },
+  { key: 'alipay_pay', name: '支付宝', institution: '支付宝', type: 'virtual', typeLabel: '支付账户', icon: '📱', logo_key: 'alipay', hint: '支付宝余额/余额宝 · 资产账户' },
+  { key: 'invest_fund', name: '基金 / 证券账户', institution: '', type: 'investment', typeLabel: '投资账户', icon: '📈', logo_key: null, hint: '支持绑定基金/股票代码自动日盈亏' },
+];
 
 const router = express.Router();
 
@@ -78,10 +86,15 @@ router.get('/accounts', auth.requireLogin, (req, res) => {
     (groups[a.type] = groups[a.type] || []).push(a);
   }
   const budgetsByAccount = all("SELECT * FROM budgets WHERE ledger_id = ? AND scope = 'account' AND is_active = 1", ledgerId);
-  const creditPresets = require('../lib/finance/cards').CREDIT_PRESETS;
+  const creditPresets = require('../lib/finance/cards').CREDIT_PRESETS.map((p) => ({
+    ...p,
+    typeLabel: ACCOUNT_TYPE_MAP[p.type]?.label || p.type,
+    logo_key: bankLogos.detectLogo({ name: p.name, institution: p.institution })?.key || null,
+  }));
   res.render('accounts', {
     title: '账户管理', activeNav: 'accounts',
-    accounts, archived, groups, overview, budgetsByAccount, creditPresets, today: todayStr(),
+    accounts, archived, groups, overview, budgetsByAccount, creditPresets, assetPresets: ASSET_PRESETS,
+    bankLogos, today: todayStr(),
   });
 });
 
@@ -99,11 +112,12 @@ router.post('/accounts', auth.requireLogin, auth.requireLedgerWrite, (req, res) 
   const billDay = isCredit && billingMode === 'statement' && req.body.bill_day ? Number(req.body.bill_day) : null;
   const dueDay = isCredit && billingMode === 'statement' && req.body.due_day ? Number(req.body.due_day) : null;
   const dueOffset = isCredit && req.body.due_month_offset !== undefined && req.body.due_month_offset !== '' ? Number(req.body.due_month_offset) : 1;
+  const logoKey = bankLogos.normalizeLogoKey(req.body.logo_key);
   const info = run(
-    `INSERT INTO accounts (ledger_id, name, type, icon, currency, initial_cents, balance_cents, credit_limit,
+    `INSERT INTO accounts (ledger_id, name, type, icon, logo_key, currency, initial_cents, balance_cents, credit_limit,
       bill_day, due_day, billing_mode, due_month_offset, institution, card_no, note, include_in_net, sort_order, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    ledgerId, name.slice(0, 30), type, req.body.icon || ACCOUNT_TYPE_MAP[type].icon, req.body.currency || 'CNY',
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ledgerId, name.slice(0, 30), type, req.body.icon || ACCOUNT_TYPE_MAP[type].icon, logoKey, req.body.currency || 'CNY',
     initial, initial,
     req.body.credit_limit ? u.parseAmountToCents(req.body.credit_limit) : null,
     billDay, dueDay, billingMode, Number.isInteger(dueOffset) && dueOffset >= 0 && dueOffset <= 2 ? dueOffset : 1,
@@ -137,12 +151,16 @@ router.post('/accounts/:id', auth.requireLogin, auth.requireLedgerWrite, (req, r
   try { require('../lib/finance/account-guard').update(ledgerId,acc,{...req.body,initial_cents:initial,include_in_net:req.body.include_in_net?1:0}); } catch(e) { res.flash('error',e.message); return res.redirect('/accounts'); }
   const billingMode = isCredit ? (req.body.billing_mode === 'revolving' ? 'revolving' : (req.body.billing_mode === 'statement' ? 'statement' : (acc.billing_mode || 'statement'))) : 'statement';
   const dueOffset = req.body.due_month_offset === undefined ? (acc.due_month_offset ?? 1) : (Number.isInteger(Number(req.body.due_month_offset)) ? Number(req.body.due_month_offset) : 1);
+  const nextLogoKey = req.body.logo_key !== undefined
+    ? bankLogos.normalizeLogoKey(req.body.logo_key)
+    : (acc.logo_key || null);
   run(
-    `UPDATE accounts SET name=?, type=?, icon=?, currency=?, initial_cents=?, credit_limit=?, bill_day=?, due_day=?,
+    `UPDATE accounts SET name=?, type=?, icon=?, logo_key=?, currency=?, initial_cents=?, credit_limit=?, bill_day=?, due_day=?,
       billing_mode=?, due_month_offset=?, institution=?, note=?, include_in_net=?, sort_order=? WHERE id=?`,
     String(req.body.name || acc.name).slice(0, 30),
     nextType,
     req.body.icon || acc.icon,
+    nextLogoKey,
     req.body.currency || acc.currency,
     initial,
     req.body.credit_limit ? u.parseAmountToCents(req.body.credit_limit) : null,

@@ -60,7 +60,11 @@
       <div class="rail-context-card">
         <div class="row between" style="gap:6px">
           <span class="row" style="gap:6px;min-width:0">
-            <span class="txn-acct-dot <%= sb.cls %>" aria-hidden="true"><%= sb.ch %></span>
+            <% if (sb.logo) { %>
+              <span class="txn-acct-dot has-logo logo-<%= sb.logo.mode %>" style="background:<%= sb.logo.bg %>;color:<%= sb.logo.fg %>" aria-hidden="true"><%- sb.logo.innerHtml %></span>
+            <% } else { %>
+              <span class="txn-acct-dot <%= sb.cls %>" aria-hidden="true"><%= sb.ch %></span>
+            <% } %>
             <b class="small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><%= sa.name %></b>
           </span>
           <a class="tiny" href="/transactions<%= qs({ accountId:'', page:1 }) %>">清除 ×</a>
@@ -136,7 +140,11 @@
       <div class="rail-sec-head">消费信用 · 花呗 / 白条</div>
       <% r.creditLineAccounts.forEach(function(a){ var ab = railBadge(a); %>
         <a class="rail-item <%= Number(f.accountId) === Number(a.id) ? 'active' : '' %>" href="/transactions<%= qs({ accountId: Number(f.accountId) === Number(a.id) ? '' : a.id, page:1 }) %>">
-          <span class="txn-acct-dot <%= ab.cls %>" aria-hidden="true"><%= ab.ch %></span>
+          <% if (ab.logo) { %>
+            <span class="txn-acct-dot has-logo logo-<%= ab.logo.mode %>" style="background:<%= ab.logo.bg %>;color:<%= ab.logo.fg %>" aria-hidden="true"><%- ab.logo.innerHtml %></span>
+          <% } else { %>
+            <span class="txn-acct-dot <%= ab.cls %>" aria-hidden="true"><%= ab.ch %></span>
+          <% } %>
           <span class="rail-name"><%= a.name %></span>
           <span class="rail-cnt"><%= r.accCountMap[a.id] || 0 %></span>
         </a>
@@ -149,7 +157,11 @@
       <div class="rail-sec-head">信用卡与资金账户</div>
       <% r.creditCardAccounts.concat(r.liquidAccounts).slice(0, 8).forEach(function(a){ var ab = railBadge(a); %>
         <a class="rail-item <%= Number(f.accountId) === Number(a.id) ? 'active' : '' %>" href="/transactions<%= qs({ accountId: Number(f.accountId) === Number(a.id) ? '' : a.id, page:1 }) %>">
-          <span class="txn-acct-dot <%= ab.cls %>" aria-hidden="true"><%= ab.ch %></span>
+          <% if (ab.logo) { %>
+            <span class="txn-acct-dot has-logo logo-<%= ab.logo.mode %>" style="background:<%= ab.logo.bg %>;color:<%= ab.logo.fg %>" aria-hidden="true"><%- ab.logo.innerHtml %></span>
+          <% } else { %>
+            <span class="txn-acct-dot <%= ab.cls %>" aria-hidden="true"><%= ab.ch %></span>
+          <% } %>
           <span class="rail-name"><%= a.name %></span>
           <span class="rail-cnt"><%= r.accCountMap[a.id] || 0 %></span>
         </a>
@@ -164,7 +176,7 @@
         <% r.topCategories.forEach(function(c){ %>
           <a class="rail-cat-item <%= Number(f.categoryId) === Number(c.id) ? 'active' : '' %>" href="/transactions<%= qs({ categoryId: Number(f.categoryId) === Number(c.id) ? '' : c.id, page:1 }) %>">
             <div class="row between tiny">
-              <span><%= c.icon %> <%= c.name %></span>
+              <span class="row" style="gap:5px"><span class="cat-ico-inline" style="color:<%= c.color ? helpers.safeColor(c.color) : 'var(--text-2)' %>"><%- helpers.catIconHtml(c.icon) %></span><span><%= c.name %></span></span>
               <b class="amount"><%= helpers.fmtAmount(c.total_cents) %></b>
             </div>
             <div class="rail-cat-track"><div class="rail-cat-fill" style="width:<%= c.pct %>%"></div></div>
@@ -388,7 +400,7 @@
         <div id="txnInspectorEmpty" class="inspector-empty">
           <% if (firstRow) { %>
             <div class="insp-preview-head">
-              <div class="txn-ico" style="background:<%= firstRow.category_color ? firstRow.category_color + '18' : 'var(--card-2)' %>"><%= firstRow.category_icon || firstRow.type_icon %></div>
+              <div class="txn-ico" style="background:<%= firstRow.category_color ? firstRow.category_color + '18' : 'var(--card-2)' %>;color:<%= firstRow.category_color ? helpers.safeColor(firstRow.category_color) : 'var(--text)' %>"><%- helpers.catIconHtml(firstRow.category_icon, firstRow.type_icon) %></div>
               <div style="min-width:0;text-align:left;flex:1">
                 <div class="bold" style="font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><%= firstRow.merchant || firstRow.category_name || firstRow.type_label %></div>
                 <div class="tiny muted"><%= firstRow.txn_date %><%= firstRow.txn_time_label ? ' ' + firstRow.txn_time_label.slice(0,5) : '' %><%= firstRow.account_name ? ' · ' + firstRow.account_name : '' %></div>

@@ -170,8 +170,8 @@ curl -sS "$HOMELEDGER_URL/api/open/transactions/recent?limit=10" -H "Authorizati
 | `POST /api/open/transactions/:id/restore` | 恢复已删除记录 |
 | `POST /api/open/transactions/:id/refund` | **支出退款（全额/部分）**——针对已确认普通支出/手续费生成关联 `refund` 流水（`refund_of_id`）；省略 `amount`/`amount_cents` 默认退还全部剩余可退金额，可自定义 `amount`/`amount_cents`、`date`/`time`、`account_id`/`account`（默认原账户）、外币 `settlement_amount`/`rate` 与 `note`；超额/重复/待确认/代垫与金融受控支出被拒，删除退款自动恢复可退额度 |
 | `POST /api/open/transactions/bulk-delete` / `bulk-category` / `bulk-tag` / `bulk-reimburse` | 批量删除 / 改分类 / 加标签 / 报销入账（body: `ids` 数组；`bulk-reimburse`可传实际入账`date/time`） |
-| `POST /api/open/accounts` / `:id` / `:id/archive` / `:id/delete` / `:id/adjust` | 账户增改停删；`type` 支持 `credit_line`（花呗/白条/月付/分付），可传 `credit_limit`/`initial_debt`（正数自动存为负债）/`billing_mode`（`statement`\|`revolving`）/`due_month_offset`（0同月/1次月）/`auto_enable_billing`；`adjust` 传 `actual_balance` 对齐余额 |
-| `POST /api/open/categories` / `:id` / `:id/delete` / `:id/restore`；`POST /api/open/tags` / `:id/delete` | 内置/自建分类的增改、软删除与恢复；标签管理 |
+| `POST /api/open/accounts` / `:id` / `:id/archive` / `:id/delete` / `:id/adjust` | 账户增改停删；`type` 支持 `credit_line`（花呗/白条/月付/分付），可传 `logo_key`（42 个银行/平台品牌图标，如 `cmb`/`icbc`/`ccb`/`alipay`/`wechat`/`baitiao`/`jd_joy`/`hsbc`/`applepay`，空串清除自动匹配）/`credit_limit`/`initial_debt`（正数自动存为负债）/`billing_mode`（`statement`\|`revolving`）/`due_month_offset`（0同月/1次月）/`auto_enable_billing`；`adjust` 传 `actual_balance` 对齐余额 |
+| `POST /api/open/categories` / `:id` / `:id/delete` / `:id/restore`；`POST /api/open/tags` / `:id/delete` | 内置/自建分类的增改、软删除与恢复（`icon` 同时支持 Emoji 与 48 个 Lucide 矢量图标 `svg:<key>` 如 `svg:coffee`/`svg:utensils`）；标签管理 |
 | `POST /api/open/debts`（`create_txn:true` 同时记借出/借入流水）/ `:id/settle`（收还款，缺省金额=全部余额）/ `:id/delete` / `:id/restore` / `:id/link` | 借钱台账（完整参数见金融参考） |
 | `POST /api/open/budgets` / `:id` / `:id/toggle` / `:id/delete` | 预算管理 |
 | `POST /api/open/notifications/rules/daily` / `/rules/cards/:id` | 账本管理员保存当天消费预警（`budget_cents`、`alert_pct`、`enabled`、`scope`、`timezone`）或信用卡提醒（`closing_days`、`repayment_days`、`send_time`、`timezone`）。个人推送渠道及凭据在网页设置管理 |

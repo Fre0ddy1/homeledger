@@ -384,11 +384,69 @@ const sections=[
     ["📬","收件",""],
     ["💌","明信片",""],
     ["📧","邮箱",""]
+  ] },
+  { key:"svg", label:"矢量 SVG 图标", items:[
+    ["svg:utensils","餐饮 SVG","矢量 svg 餐饮 吃饭 餐厅 外卖 美食"],
+    ["svg:coffee","咖啡 SVG","矢量 svg 咖啡 下午茶 饮品"],
+    ["svg:cup-soda","饮品 SVG","矢量 svg 奶茶 饮料 果汁"],
+    ["svg:pizza","快餐 SVG","矢量 svg 快餐 外卖 披萨 汉堡"],
+    ["svg:cake","甜点 SVG","矢量 svg 甜点 蛋糕 烘焙 零食"],
+    ["svg:wine","酒水 SVG","矢量 svg 酒水 聚餐 社交 宴请"],
+    ["svg:apple","水果生鲜 SVG","矢量 svg 水果 生鲜 买菜 食材"],
+    ["svg:soup","早餐面食 SVG","矢量 svg 早餐 面食 午餐 晚餐"],
+    ["svg:shopping-bag","购物 SVG","矢量 svg 购物 逛街 百货 网购"],
+    ["svg:shopping-cart","超市日用 SVG","矢量 svg 超市 日用品 采买 卖场"],
+    ["svg:shirt","服饰鞋包 SVG","矢量 svg 服饰 衣服 鞋子 穿搭"],
+    ["svg:sparkles","美妆护肤 SVG","矢量 svg 美妆 护肤 化妆品"],
+    ["svg:scissors","理发美容 SVG","矢量 svg 理发 美容 美发 美甲"],
+    ["svg:package","快递物流 SVG","矢量 svg 快递 运费 寄件 包裹"],
+    ["svg:gift","礼物人情 SVG","矢量 svg 礼物 红包 随礼 人情"],
+    ["svg:gem","珠宝配饰 SVG","矢量 svg 珠宝 首饰 奢侈品"],
+    ["svg:car","汽车出行 SVG","矢量 svg 汽车 私家车 养车 停车 过路费"],
+    ["svg:bus","公交车 SVG","矢量 svg 公交 通勤 巴士"],
+    ["svg:train-front","地铁高铁 SVG","矢量 svg 地铁 高铁 火车 轨交"],
+    ["svg:plane","机票差旅 SVG","矢量 svg 机票 飞机 旅游 出差"],
+    ["svg:fuel","加油充电 SVG","矢量 svg 加油 油费 充电 新能源"],
+    ["svg:bike","骑行单车 SVG","矢量 svg 骑行 单车 共享单车 电动车"],
+    ["svg:map-pin","打车定位 SVG","矢量 svg 打车 网约车 滴滴 出行"],
+    ["svg:house","房租房贷 SVG","矢量 svg 房租 房贷 居住 物业 居家"],
+    ["svg:zap","电费能源 SVG","矢量 svg 电费 电力 能源 缴费"],
+    ["svg:droplets","水费 SVG","矢量 svg 水费 自来水 生活缴费"],
+    ["svg:flame","燃气供暖 SVG","矢量 svg 燃气 煤气 暖气 供暖"],
+    ["svg:wifi","宽带通讯 SVG","矢量 svg 宽带 网费 话费 流量"],
+    ["svg:wrench","维修装修 SVG","矢量 svg 维修 装修 家政 五金"],
+    ["svg:sofa","家具家电 SVG","矢量 svg 家具 家电 家居 软装"],
+    ["svg:pill","医疗药品 SVG","矢量 svg 医疗 买药 药店 医保"],
+    ["svg:stethoscope","看病体检 SVG","矢量 svg 看病 挂号 医院 体检 牙科"],
+    ["svg:dumbbell","运动健身 SVG","矢量 svg 运动 健身 游泳 瑜伽"],
+    ["svg:baby","母婴育儿 SVG","矢量 svg 母婴 育儿 亲子 奶粉"],
+    ["svg:paw-print","宠物 SVG","矢量 svg 宠物 猫 狗 猫砂 宠粮"],
+    ["svg:heart","孝敬关怀 SVG","矢量 svg 孝敬 父母 公益 爱心 家人"],
+    ["svg:book-open","书籍阅读 SVG","矢量 svg 书籍 阅读 资料 买书"],
+    ["svg:graduation-cap","教育培训 SVG","矢量 svg 教育 培训 学费 课程 考试"],
+    ["svg:gamepad-2","游戏娱乐 SVG","矢量 svg 游戏 娱乐 电竞 充值"],
+    ["svg:film","电影演出 SVG","矢量 svg 电影 演出 演唱会 门票"],
+    ["svg:music","音乐会员 SVG","矢量 svg 音乐 会员 订阅 影音"],
+    ["svg:smartphone","数码电子 SVG","矢量 svg 数码 手机 电脑 电子产品"],
+    ["svg:wallet","工资薪资 SVG","矢量 svg 工资 薪资 收入 零花钱"],
+    ["svg:banknote","现金收入 SVG","矢量 svg 现金 报销 兼职 副业"],
+    ["svg:coins","奖金红包 SVG","矢量 svg 奖金 红包 分红 补贴"],
+    ["svg:trending-up","投资理财 SVG","矢量 svg 投资 理财 基金 股票 利息"],
+    ["svg:piggy-bank","储蓄存款 SVG","矢量 svg 储蓄 存款 存钱 目标"],
+    ["svg:shield-check","保险保障 SVG","矢量 svg 保险 社保 保障 车险 医疗险"]
   ] }
 ];
 const commonSet=new Set(commonIcons);
-const groups=sections.map(section=>({key:section.key,label:section.label,choices:section.items.map(([icon,label,keywords])=>({icon,label,group:section.key,common:commonSet.has(icon),search:[label,keywords,section.label].join(' ')}))}));
+const svgIconSet=new Set(sections.find(s=>s.key==='svg').items.map(([icon])=>icon));
+const groups=sections.map(section=>({key:section.key,label:section.label,choices:section.items.map(([icon,label,keywords])=>({icon,label,group:section.key,isSvg:icon.startsWith('svg:'),svgKey:icon.startsWith('svg:')?icon.slice(4):null,common:commonSet.has(icon),search:[label,keywords,section.label].join(' ')}))}));
 const choices=groups.flatMap(group=>group.choices);
 const byIcon=new Map(choices.map(choice=>[choice.icon,choice]));
 const common=commonIcons.map(icon=>byIcon.get(icon));
-module.exports={choices,groups,common};
+function isSvgIcon(v){ return typeof v === 'string' && svgIconSet.has(v.trim()); }
+function normalizeIcon(raw, fallback='🏷️'){
+  const s = String(raw || '').trim();
+  if (!s) return fallback;
+  if (s.startsWith('svg:')) return svgIconSet.has(s) ? s : fallback;
+  return s.slice(0, 8);
+}
+module.exports={choices,groups,common,svgIconSet,isSvgIcon,normalizeIcon};

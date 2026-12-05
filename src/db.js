@@ -542,6 +542,7 @@ ensureColumn('transactions', 'account_amount_cents', 'INTEGER');
 ensureColumn('transactions', 'to_account_amount_cents', 'INTEGER');
 ensureColumn('accounts', 'billing_mode', "TEXT NOT NULL DEFAULT 'statement'");
 ensureColumn('accounts', 'due_month_offset', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('accounts', 'logo_key', 'TEXT');
 ensureColumn('exchange_rates', 'source', "TEXT NOT NULL DEFAULT 'seed'");
 if (migrated.length) console.log(`[db] 已补齐字段：${migrated.join('、')}`);
 // 订阅扣费生成的流水按订阅维度回查（必须在 ensureColumn 之后建索引）

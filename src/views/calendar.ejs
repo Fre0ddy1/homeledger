@@ -62,7 +62,7 @@
       <% } else { %>
         <% selectedRows.forEach(function(t){ %>
           <div class="txn" style="padding:8px 2px">
-            <div class="txn-ico" style="background:<%= t.category_color ? t.category_color + '18' : 'var(--card-2)' %>"><%= t.category_icon || t.type_icon %></div>
+            <div class="txn-ico" style="background:<%= t.category_color ? t.category_color + '18' : 'var(--card-2)' %>;color:<%= t.category_color ? helpers.safeColor(t.category_color) : 'var(--text)' %>"><%- helpers.catIconHtml(t.category_icon, t.type_icon) %></div>
             <div class="txn-main">
               <div class="txn-title"><span><%= t.category_name || t.type_label %></span></div>
               <div class="txn-sub"><span><%= t.account_name || '' %></span><% if (t.merchant) { %><span>· <%= t.merchant %></span><% } %></div>

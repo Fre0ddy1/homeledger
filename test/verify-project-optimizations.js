@@ -263,7 +263,7 @@ const csrfOf = (html) => (html.match(/name="_csrf"\s+value="([^"]+)"/) || [])[1]
       const accCols = new Set(db.tableColumns('accounts'));
       const txnCols = new Set(db.tableColumns('transactions'));
       const idxs = new Set(db.all("SELECT name FROM sqlite_master WHERE type='index'").map(r => r.name));
-      const ok = accCols.has('billing_mode') && accCols.has('due_month_offset')
+      const ok = accCols.has('billing_mode') && accCols.has('due_month_offset') && accCols.has('logo_key')
         && txnCols.has('owner_label') && txnCols.has('no_rhythm') && txnCols.has('refund_of_id')
         && ['idx_txn_refund_of','idx_txn_account','idx_txn_to_account','idx_tt_tag'].every(n => idxs.has(n));
       console.log(ok ? 'RESTORE_OK' : 'RESTORE_FAIL');

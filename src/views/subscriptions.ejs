@@ -132,7 +132,7 @@
             <% } %>
             <% if (it.last_charge_at) { %><span>上次扣费：<%= it.last_charge_at %></span><% } %>
             <% if (it.account_name) { %><span>账户：<%= it.account_name %></span><% } %>
-            <% if (it.category_name) { %><span>分类：<%= it.category_icon || '' %> <%= it.category_name %></span><% } %>
+            <% if (it.category_name) { %><span>分类：<span class="cat-ico-inline"><%- helpers.catIconHtml(it.category_icon, '') %></span> <%= it.category_name %></span><% } %>
             <% if (it.charge_count) { %><span>已自动记账 <%= it.charge_count %> 笔</span><% } %>
             <% if (it.annual_cents && it.cycle !== 'monthly') { %><span>全年 <%= helpers.fmtAmount(it.annual_cents) %></span><% } %>
           </div>

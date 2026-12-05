@@ -3,7 +3,7 @@
   // 需要：groups（txn.groupByDate 的结果）
   var showCheckbox = typeof bulk !== 'undefined' && bulk;
   var isLedgerTable = typeof ledgerTable !== 'undefined' && ledgerTable;
-  var acctBadge = function(name, type) { return helpers.accountBrand(name, type); };
+  var acctBadge = function(t) { return helpers.accountBrand({ name: t.account_name, type: t.account_type, logo_key: t.account_logo_key, institution: t.account_institution }); };
 %>
 <% if (!groups || !groups.length) { %>
   <div class="empty">
@@ -30,13 +30,13 @@
         const writable = ledger && canWrite(ledger.role);
         const displayAmount = t.advance&&t.delta===undefined&&!t.component_view&&t.id===t.advance.primary_transaction_id?t.advance.total_cents:(t.advance_collection?.role==='principal'&&t.delta===undefined&&!t.component_view?t.advance_collection.total_cents:t.amount_cents);
         const signedCents = (t.type === 'adjust' || t.type === 'invest_pnl') ? Number(t.amount_cents || 0) : (t.is_income ? Number(displayAmount || 0) : (t.is_expense ? -Number(displayAmount || 0) : 0));
-        const ab = acctBadge(t.account_name, t.account_type);
+        const ab = acctBadge(t);
       %>
         <div class="txn <%= t.status === 'pending' ? 'pending' : '' %> <%= isLedgerTable ? 'txn-tabular' : '' %>" data-txn-id="<%= t.id %>" data-txn-signed="<%= signedCents %>" <%= unifiedAdvance?'data-advance-main':'' %> title="点击查看详情" tabindex="0" role="group" aria-label="交易记录，按回车查看详情">
           <% if (showCheckbox) { %>
             <input type="checkbox" class="bulk-item" name="ids" value="<%= t.id %>" form="bulk-form">
           <% } %>
-          <div class="txn-ico" style="background:<%= t.category_color ? t.category_color + '18' : 'var(--card-2)' %>"><%= t.category_icon || t.type_icon %></div>
+          <div class="txn-ico" style="background:<%= t.category_color ? t.category_color + '18' : 'var(--card-2)' %>;color:<%= t.category_color ? helpers.safeColor(t.category_color) : 'var(--text)' %>"><%- helpers.catIconHtml(t.category_icon, t.type_icon) %></div>
           <div class="txn-main">
             <div class="txn-title">
               <% if (t.category_id && t.has_category) { %>
@@ -94,7 +94,11 @@
           <% if (isLedgerTable) { %>
             <div class="txn-sub txn-meta-band">
               <div class="txn-col-account">
-                <span class="txn-acct-dot <%= ab.cls %>" aria-hidden="true"><%= ab.ch %></span>
+                <% if (ab.logo) { %>
+                  <span class="txn-acct-dot has-logo logo-<%= ab.logo.mode %>" style="background:<%= ab.logo.bg %>;color:<%= ab.logo.fg %>" aria-hidden="true"><%- ab.logo.innerHtml %></span>
+                <% } else { %>
+                  <span class="txn-acct-dot <%= ab.cls %>" aria-hidden="true"><%= ab.ch %></span>
+                <% } %>
                 <div class="txn-acct-meta">
                   <% if (t.type === 'transfer' || t.type === 'invest_buy' || t.type === 'invest_sell') { %>
                     <div class="txn-acct-transfer"><span class="txn-acct-part"><%= t.account_name || '—' %><% if(t.account_type_label){ %> · <%= t.account_type_label %><% } %></span> → <span class="txn-acct-part"><%= t.to_account_name || '—' %><% if(t.to_account_type_label){ %> · <%= t.to_account_type_label %><% } %></span></div>

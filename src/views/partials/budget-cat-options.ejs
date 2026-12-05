@@ -9,7 +9,7 @@
 <% } %>
 <% cats.forEach(function(c){ if (!c.parent_id) { %>
   <optgroup label="<%= c.name %>">
-    <option value="<%= c.id %>" <%= selOf(c.id) %>><%= c.icon %> <%= c.name %>（整个大分类）</option>
+    <option value="<%= c.id %>" <%= selOf(c.id) %>><%= helpers.catIconText(c.icon) ? (helpers.catIconText(c.icon) + ' ') : '' %><%= c.name %>（整个大分类）</option>
     <% cats.filter(function(x){ return Number(x.parent_id) === Number(c.id); }).forEach(function(x){ %>
       <option value="<%= x.id %>" <%= selOf(x.id) %>><%= x.path %></option>
     <% }); %>

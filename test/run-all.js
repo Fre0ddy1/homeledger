@@ -50,6 +50,7 @@ const SUITES = [
   'verify-minimal.js',
   'verify-project-optimizations.js',
   'verify-investments.js',
+  'verify-account-logos.js',
 ];
 
 function healthz(timeoutMs) {

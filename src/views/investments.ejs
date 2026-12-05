@@ -67,10 +67,14 @@
     <% } %>
 
     <% byAccount.filter(function(g){ return !selectedAccountId || Number(g.id) === Number(selectedAccountId); }).forEach(function(accGroup){
-         if (!accGroup.holdings.length && !selectedAccountId) return; %>
+         if (!accGroup.holdings.length && !selectedAccountId) return;
+         const invLogo = helpers.accountBrand(accGroup).logo; %>
       <div class="card mb16">
         <div class="card-head">
-          <h2><%= accGroup.icon %> <%= accGroup.name %></h2>
+          <h2 class="row" style="gap:8px">
+            <% if (invLogo) { %><span class="acc-logo-btn-badge logo-<%= invLogo.mode %>" style="background:<%= invLogo.bg %>;color:<%= invLogo.fg %>" aria-hidden="true"><%- invLogo.innerHtml %></span><% } else { %><%= accGroup.icon %><% } %>
+            <span><%= accGroup.name %></span>
+          </h2>
           <div class="row wrap" style="gap:8px">
             <span class="tiny muted">账户余额 <b class="amount" style="color:var(--text)"><%= helpers.money(accGroup.balance_cents, accGroup.currency) %></b></span>
             <a class="btn btn-sm" href="/accounts/<%= accGroup.id %>">账户流水</a>

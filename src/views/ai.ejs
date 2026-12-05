@@ -90,7 +90,7 @@
             <img src="/uploads/<%= a.rel_path %>" alt="账单截图" data-zoom="/uploads/<%= a.rel_path %>" loading="lazy">
             <figcaption>
               <b><%= a.amount_cents !== null && a.amount_cents !== undefined ? helpers.fmtAmount(a.amount_cents) : '未关联' %></b>
-              <%= a.merchant || (a.category_name ? a.category_icon + ' ' + a.category_name : helpers.fmtDate(a.created_at)) %>
+              <% if (a.merchant) { %><%= a.merchant %><% } else if (a.category_name) { %><span class="cat-ico-inline"><%- helpers.catIconHtml(a.category_icon, '') %></span> <%= a.category_name %><% } else { %><%= helpers.fmtDate(a.created_at) %><% } %>
             </figcaption>
           </figure>
         <% }); %>

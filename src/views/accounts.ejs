@@ -4,9 +4,12 @@
   const assetPct = Math.round((Number(overview.assets || 0) / totalAbs) * 1000) / 10;
   const liabPct = Math.max(0, Math.round((100 - assetPct) * 10) / 10);
   const debtRatio = Number(overview.assets || 0) > 0 ? Math.round((Number(overview.liabilities || 0) / Number(overview.assets || 0)) * 1000) / 10 : 0;
-  const brandClass = function(a) { return helpers.accountBrand(a).brandClass; };
-  const squircleChar = function(a) { return helpers.accountBrand(a).squircleChar; };
+  const brandOf = function(a) { return helpers.accountBrand(a); };
+  const brandClass = function(a) { return brandOf(a).brandClass; };
+  const squircleChar = function(a) { return brandOf(a).squircleChar; };
   const firstAcc = ACCOUNT_TYPES.map(function(tp){ return groups[tp.key] && groups[tp.key][0]; }).find(Boolean) || accounts[0] || null;
+  const firstBrand = firstAcc ? brandOf(firstAcc) : null;
+  const popularLogos = (bankLogos.POPULAR_LOGO_KEYS || []).map(function(k){ return bankLogos.LOGO_MAP[k]; }).filter(Boolean);
   const liquidCount = (groups.cash?.length || 0) + (groups.debit?.length || 0) + (groups.virtual?.length || 0) + (groups.prepaid?.length || 0);
   const otherCount = (groups.investment?.length || 0) + (groups.receivable?.length || 0) + (groups.payable?.length || 0) + (groups.loan?.length || 0) + (groups.other?.length || 0);
 %>
@@ -96,7 +99,9 @@
         </div>
         <div class="account-cards">
     <% groups[tp.key].forEach(function(a){
-      const bCls = brandClass(a);
+      const bInfo = brandOf(a);
+      const bCls = bInfo.brandClass;
+      const bLogo = bInfo.logo;
       const isFirst = firstAcc && Number(firstAcc.id) === Number(a.id);
       const utilCls = a.utilization_pct != null ? (a.utilization_pct >= 80 ? 'danger' : a.utilization_pct >= 50 ? 'warn' : '') : '';
       const cycleText = a.is_credit
@@ -105,10 +110,14 @@
             : ((a.bill_day ? a.bill_day + '日出账' : '待设账单日') + (a.due_day ? ' · ' + (a.due_month_offset === 0 ? '同月' : '次月') + a.due_day + '日还' : '')))
         : (a.institution || '');
     %>
-              <div class="card account-entry <%= isFirst ? 'is-selected' : '' %>" data-acc-id="<%= a.id %>" data-acc-search="<%= (a.name + ' ' + (a.institution || '') + ' ' + (a.card_no || '') + ' ' + a.typeLabel).toLowerCase() %>">
+              <div class="card account-entry <%= isFirst ? 'is-selected' : '' %>" data-acc-id="<%= a.id %>" data-acc-search="<%= (a.name + ' ' + (a.institution || '') + ' ' + (bLogo ? bLogo.name : '') + ' ' + (a.card_no || '') + ' ' + a.typeLabel).toLowerCase() %>">
                 <div class="account-entry-head">
                   <div class="acc-row-top">
-                    <div class="acc-squircle <%= bCls %>" aria-hidden="true"><%= squircleChar(a) %></div>
+                    <% if (bLogo) { %>
+                      <div class="acc-squircle has-logo logo-<%= bLogo.mode %>" style="background:<%= bLogo.bg %>;color:<%= bLogo.fg %>" title="<%= bLogo.name %>" aria-hidden="true"><%- bLogo.innerHtml %></div>
+                    <% } else { %>
+                      <div class="acc-squircle <%= bCls %>" aria-hidden="true"><%= squircleChar(a) %></div>
+                    <% } %>
                     <div style="min-width:0;flex:1">
                       <a href="/accounts/<%= a.id %>" class="acc-select-link" data-acc-select="<%= a.id %>" style="color:inherit;display:block">
                         <div class="row wrap" style="gap:6px">
@@ -167,13 +176,14 @@
                 <div class="acc-edit-form account-editor hidden mt12" data-id="<%= a.id %>">
                   <form method="post" action="/accounts/<%= a.id %>">
                     <input type="hidden" name="_csrf" value="<%= csrf %>">
+                    <input type="hidden" name="logo_key" value="<%= a.logo_key || '' %>" class="acc-logo-input">
                     <div class="account-fields">
                       <div class="field" style="flex:2;min-width:130px"><label>名称</label><input type="text" name="name" value="<%= a.name %>"></div>
-                      <div class="field" style="flex:1;min-width:100px"><label>图标</label><input type="text" name="icon" value="<%= a.icon %>"></div>
+                      <div class="field" style="flex:1;min-width:90px"><label>文字图标</label><input type="text" name="icon" value="<%= a.icon %>"></div>
                       <div class="field" style="flex:1;min-width:130px"><label>类型</label><select name="type" <%= a.finance_bound?'disabled':'' %>>
                         <% ACCOUNT_TYPES.forEach(function(t2){ %><option value="<%= t2.key %>" <%= a.type === t2.key ? 'selected' : '' %>><%= t2.label %></option><% }); %>
                       </select></div>
-                      <div class="field" style="flex:1;min-width:120px"><label>发卡行 / 平台</label><input type="text" name="institution" value="<%= a.institution || '' %>" placeholder="如：蚂蚁消费金融"></div>
+                      <div class="field" style="flex:1;min-width:120px"><label>发卡行 / 平台</label><input type="text" name="institution" value="<%= a.institution || '' %>" placeholder="如：招商银行 / 蚂蚁消费金融"></div>
                       <div class="field" style="flex:1;min-width:110px"><label>初始余额（负债填负）</label><input type="text" name="initial_balance" inputmode="decimal" value="<%= (a.initial_cents/100).toFixed(2) %>" <%= a.finance_bound?'readonly':'' %>></div>
                       <div class="field" style="flex:1;min-width:110px"><label>授信额度</label><input type="text" name="credit_limit" inputmode="decimal" value="<%= a.credit_limit ? (a.credit_limit/100).toFixed(2) : '' %>"></div>
                       <div class="field" style="flex:1;min-width:120px"><label>计费模式</label><select name="billing_mode" <%= a.finance_bound?'disabled':'' %>>
@@ -187,6 +197,39 @@
                         <option value="1" <%= Number(a.due_month_offset ?? 1) === 1 ? 'selected' : '' %>>次月还款</option>
                       </select></div>
                     </div>
+
+                    <div class="acc-logo-picker" data-logo-picker>
+                      <div class="acc-logo-picker-head">
+                        <div class="acc-logo-preview-wrap">
+                          <div class="acc-squircle acc-logo-preview <%= bLogo ? ('has-logo logo-' + bLogo.mode) : '' %>" style="<%= bLogo ? ('background:' + bLogo.bg + ';color:' + bLogo.fg) : '' %>"><% if (bLogo) { %><%- bLogo.innerHtml %><% } else { %><%= a.icon %><% } %></div>
+                          <div>
+                            <div class="small bold">银行 / 品牌 Logo</div>
+                            <div class="tiny muted acc-logo-label"><%= a.logo_key && bLogo ? ('已选：' + bLogo.name) : (bLogo ? ('自动识别：' + bLogo.name) : '未指定（使用默认图标）') %></div>
+                          </div>
+                        </div>
+                        <button type="button" class="btn btn-sm" data-logo-clear>恢复默认</button>
+                      </div>
+                      <details class="v4-disclosure mt8">
+                        <summary>更换银行 / 平台 Logo（<%= bankLogos.LOGOS.length %> 个）</summary>
+                        <div class="v4-disclosure-body">
+                          <input type="search" class="acc-logo-search" data-logo-search placeholder="搜索银行或平台（如：招商、京东、汇丰、微信）" autocomplete="off">
+                          <% bankLogos.LOGO_GROUPS.forEach(function(grp){ %>
+                            <div class="acc-logo-group" data-logo-group>
+                              <div class="acc-logo-group-title"><%= grp.label %></div>
+                              <div class="acc-logo-grid">
+                                <% grp.items.forEach(function(lg){ %>
+                                  <button type="button" class="acc-logo-btn <%= a.logo_key === lg.key ? 'active' : '' %>" data-logo-pick="<%= lg.key %>" data-logo-name="<%= lg.name %>" data-logo-search-text="<%= (lg.name + ' ' + lg.key + ' ' + lg.short).toLowerCase() %>">
+                                    <span class="acc-logo-btn-badge logo-<%= lg.mode %>" style="background:<%= lg.bg %>;color:<%= lg.fg %>"><%- bankLogos.renderInnerHtml(lg) %></span>
+                                    <span class="acc-logo-btn-name"><%= lg.name %></span>
+                                  </button>
+                                <% }); %>
+                              </div>
+                            </div>
+                          <% }); %>
+                        </div>
+                      </details>
+                    </div>
+
                     <div class="row">
                       <label class="check"><input type="checkbox" name="include_in_net" value="1" <%= a.include_in_net ? 'checked' : '' %> <%= a.managed_advance?'disabled':'' %>> 计入净资产<% if(a.managed_advance){ %><input type="hidden" name="include_in_net" value="1"><% } %></label>
                       <span class="spacer"></span>
@@ -225,37 +268,143 @@
     <div class="card" id="new-account">
       <div class="card-head">
         <h2>添加账户</h2>
-        <span class="muted small">一键套用花呗 / 白条 / 月付 / 分付模板，自动按负债计入净资产</span>
+        <span class="muted small">先选账户类型或套用下方带类型标签的快捷模板，支持 <%= bankLogos.LOGOS.length %> 个银行 / 平台品牌 Logo</span>
       </div>
 
-      <div class="v4-preset-grid" aria-label="消费信用快捷模板">
-        <% (creditPresets || []).forEach(function(p){ %>
-          <button type="button" class="v4-preset-btn" data-preset='<%- JSON.stringify(p) %>'>
-            <strong><%= p.name %></strong>
-            <span><%= p.hint %></span>
-          </button>
-        <% }); %>
+      <div class="v4-preset-section" aria-label="常用账户快捷模板">
+        <div class="v4-preset-section-label">
+          <span>快捷模板（资产账户）</span>
+          <span class="v4-preset-tag asset">计入家庭总资产</span>
+        </div>
+        <div class="v4-preset-grid">
+          <% (assetPresets || []).forEach(function(p){
+               const pLogo = p.logo_key ? bankLogos.LOGO_MAP[p.logo_key] : null;
+          %>
+            <button type="button" class="v4-preset-btn" data-preset='<%- JSON.stringify(p) %>'>
+              <% if (pLogo) { %>
+                <span class="v4-preset-ico has-logo logo-<%= pLogo.mode %>" style="background:<%= pLogo.bg %>;color:<%= pLogo.fg %>"><%- bankLogos.renderInnerHtml(pLogo) %></span>
+              <% } else { %>
+                <span class="v4-preset-ico"><%= p.icon %></span>
+              <% } %>
+              <div class="v4-preset-meta">
+                <div class="v4-preset-top">
+                  <strong><%= p.name %></strong>
+                  <span class="v4-preset-tag asset"><%= p.typeLabel %></span>
+                </div>
+                <span class="v4-preset-hint"><%= p.hint %></span>
+              </div>
+            </button>
+          <% }); %>
+        </div>
+
+        <div class="v4-preset-section-label">
+          <span>快捷模板（信用与消费信贷）</span>
+          <span class="v4-preset-tag liability">欠款自动按负数计入负债</span>
+        </div>
+        <div class="v4-preset-grid">
+          <% (creditPresets || []).forEach(function(p){
+               const pLogo = p.logo_key ? bankLogos.LOGO_MAP[p.logo_key] : null;
+          %>
+            <button type="button" class="v4-preset-btn" data-preset='<%- JSON.stringify(p) %>'>
+              <% if (pLogo) { %>
+                <span class="v4-preset-ico has-logo logo-<%= pLogo.mode %>" style="background:<%= pLogo.bg %>;color:<%= pLogo.fg %>"><%- bankLogos.renderInnerHtml(pLogo) %></span>
+              <% } else { %>
+                <span class="v4-preset-ico"><%= p.icon %></span>
+              <% } %>
+              <div class="v4-preset-meta">
+                <div class="v4-preset-top">
+                  <strong><%= p.name %></strong>
+                  <span class="v4-preset-tag liability"><%= p.type === 'credit_line' ? '消费信用' : '信用卡' %></span>
+                </div>
+                <span class="v4-preset-hint"><%= p.hint %></span>
+              </div>
+            </button>
+          <% }); %>
+        </div>
       </div>
 
       <form method="post" action="/accounts" id="new-account-form">
         <input type="hidden" name="_csrf" value="<%= csrf %>">
+        <input type="hidden" name="logo_key" id="new-acc-logo-key" value="" class="acc-logo-input">
+
+        <div class="acc-type-guide">
+          <div class="row between wrap" style="gap:8px">
+            <span class="small bold">快速切换账户类型</span>
+            <span class="tiny muted">下方表单字段会随所选类型自动调整</span>
+          </div>
+          <div class="acc-type-pills" role="group" aria-label="快捷切换账户类型">
+            <button type="button" class="acc-type-pill" data-type-pick="debit">🏦 储蓄卡</button>
+            <button type="button" class="acc-type-pill" data-type-pick="virtual">📱 支付账户</button>
+            <button type="button" class="acc-type-pill" data-type-pick="cash">💵 现金</button>
+            <button type="button" class="acc-type-pill" data-type-pick="investment">📈 投资账户</button>
+            <button type="button" class="acc-type-pill" data-type-pick="credit">💳 信用卡</button>
+            <button type="button" class="acc-type-pill" data-type-pick="credit_line">⚡ 消费信用</button>
+            <button type="button" class="acc-type-pill" data-type-pick="loan">🏚️ 贷款</button>
+          </div>
+          <div class="acc-type-banner" id="new-acc-type-banner">
+            <span class="v4-preset-tag asset" id="new-acc-type-nature">资产账户</span>
+            <b id="new-acc-type-title">现金</b>
+            <span id="new-acc-type-desc">日常现金余额，正数计入家庭总资产。</span>
+          </div>
+        </div>
+
         <div class="account-fields">
           <div class="field" style="flex:2;min-width:150px">
             <label>账户名称</label>
-            <input type="text" name="name" id="new-acc-name" placeholder="例如：支付宝花呗 / 招商银行储蓄卡" required>
+            <input type="text" name="name" id="new-acc-name" placeholder="例如：招商银行储蓄卡 / 支付宝花呗" required>
           </div>
           <div class="field" style="flex:2;min-width:150px">
-            <label>账户类型</label>
+            <label>账户类型（全部类型）</label>
             <select name="type" id="new-acc-type">
-              <% ACCOUNT_TYPES.forEach(function(t){ %><option value="<%= t.key %>"><%= t.icon %> <%= t.label %></option><% }); %>
+              <% ACCOUNT_TYPES.forEach(function(t){ %><option value="<%= t.key %>"><%= t.icon %> <%= t.label %><%= t.nature === 'liability' ? '（负债）' : '（资产）' %></option><% }); %>
             </select>
           </div>
-          <div class="field" style="flex:1;min-width:80px"><label>图标</label><input type="text" name="icon" id="new-acc-icon" value="💵"></div>
+          <div class="field" style="flex:1;min-width:80px"><label>文字图标</label><input type="text" name="icon" id="new-acc-icon" value="💵"></div>
           <div class="field" style="flex:1;min-width:120px" id="new-acc-initial-wrap"><label>初始余额</label><input type="text" name="initial_balance" id="new-acc-initial" inputmode="decimal" placeholder="0.00"></div>
           <div class="field hidden" style="flex:1;min-width:140px" id="new-acc-debt-wrap"><label style="color:var(--expense)">当前待还欠款（填正数）</label><input type="text" name="initial_debt" id="new-acc-debt" inputmode="decimal" placeholder="0.00"></div>
           <div class="field" style="flex:1;min-width:110px"><label>币种</label><select name="currency">
             <% ['CNY','USD','EUR','HKD','JPY','GBP','SGD'].forEach(function(c){ %><option value="<%= c %>" <%= c === baseCurrency ? 'selected' : '' %>><%= c %></option><% }); %>
           </select></div>
+        </div>
+
+        <div class="acc-logo-picker" id="new-acc-logo-picker" data-logo-picker>
+          <div class="acc-logo-picker-head">
+            <div class="acc-logo-preview-wrap">
+              <div class="acc-squircle acc-logo-preview" id="new-acc-logo-preview">💵</div>
+              <div>
+                <div class="small bold">银行 / 品牌 Logo（选填）</div>
+                <div class="tiny muted acc-logo-label" id="new-acc-logo-label">留空将按账户名称自动匹配银行 Logo，也可手动点选</div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm" data-logo-clear>恢复默认</button>
+          </div>
+          <div class="acc-logo-quick-row">
+            <% popularLogos.forEach(function(lg){ %>
+              <button type="button" class="acc-logo-btn" data-logo-pick="<%= lg.key %>" data-logo-name="<%= lg.name %>">
+                <span class="acc-logo-btn-badge logo-<%= lg.mode %>" style="background:<%= lg.bg %>;color:<%= lg.fg %>"><%- bankLogos.renderInnerHtml(lg) %></span>
+                <span class="acc-logo-btn-name"><%= lg.name %></span>
+              </button>
+            <% }); %>
+          </div>
+          <details class="v4-disclosure mt8">
+            <summary>展开全部 <%= bankLogos.LOGOS.length %> 个银行与平台 Logo</summary>
+            <div class="v4-disclosure-body">
+              <input type="search" class="acc-logo-search" data-logo-search placeholder="搜索银行或平台（如：招商、京东、汇丰、微信）" autocomplete="off">
+              <% bankLogos.LOGO_GROUPS.forEach(function(grp){ %>
+                <div class="acc-logo-group" data-logo-group>
+                  <div class="acc-logo-group-title"><%= grp.label %></div>
+                  <div class="acc-logo-grid">
+                    <% grp.items.forEach(function(lg){ %>
+                      <button type="button" class="acc-logo-btn" data-logo-pick="<%= lg.key %>" data-logo-name="<%= lg.name %>" data-logo-search-text="<%= (lg.name + ' ' + lg.key + ' ' + lg.short).toLowerCase() %>">
+                        <span class="acc-logo-btn-badge logo-<%= lg.mode %>" style="background:<%= lg.bg %>;color:<%= lg.fg %>"><%- bankLogos.renderInnerHtml(lg) %></span>
+                        <span class="acc-logo-btn-name"><%= lg.name %></span>
+                      </button>
+                    <% }); %>
+                  </div>
+                </div>
+              <% }); %>
+            </div>
+          </details>
         </div>
 
         <div class="v4-credit-preview hidden" id="new-acc-credit-preview">
@@ -306,13 +455,16 @@
   </div>
 
   <!-- Apple v4 Right-Side Account Inspector -->
-  <% if (firstAcc) { %>
+  <% if (firstAcc) { var firstLogo = firstBrand && firstBrand.logo; %>
   <aside class="accounts-inspector card" id="accountInspector" aria-label="账户详情检视">
-    <div class="v4-pass <%= brandClass(firstAcc) %>" id="insPass">
+    <div class="v4-pass <%= brandClass(firstAcc) %>" id="insPass" style="<%= firstLogo ? ('background:' + firstLogo.grad + ';color:' + (firstLogo.passFg || '#FFFFFF')) : '' %>">
       <div class="row between" style="align-items:flex-start">
-        <div>
-          <div class="tiny" style="opacity:.8" id="insTypeLabel"><%= firstAcc.typeLabel %><%= firstAcc.is_credit ? (firstAcc.billing_mode === 'revolving' ? ' · 随借随还' : ' · 账单制') : '' %></div>
-          <div class="bold" style="font-size:19px;margin-top:2px" id="insName"><%= firstAcc.name %></div>
+        <div class="v4-pass-brand-row">
+          <div class="v4-pass-logo <%= firstLogo ? ('logo-' + firstLogo.mode) : '' %>" id="insLogoBadge" aria-hidden="true"><% if (firstLogo) { %><%- firstLogo.innerHtml %><% } else { %><%= squircleChar(firstAcc) %><% } %></div>
+          <div style="min-width:0">
+            <div class="tiny" style="opacity:.82" id="insTypeLabel"><%= firstAcc.typeLabel %><%= firstAcc.is_credit ? (firstAcc.billing_mode === 'revolving' ? ' · 随借随还' : ' · 账单制') : '' %></div>
+            <div class="bold" style="font-size:19px;margin-top:2px" id="insName"><%= firstAcc.name %></div>
+          </div>
         </div>
         <span class="chip" style="background:rgba(255,255,255,.18);color:inherit;border-color:transparent" id="insDueBadge"><%= firstAcc.is_credit && firstAcc.days_until_due !== null ? (firstAcc.days_until_due + '天后还') : firstAcc.currency %></span>
       </div>
@@ -368,11 +520,13 @@
 </div>
 
 <script id="accountsInspectorData" type="application/json"><%- JSON.stringify(accounts.map(function(a){
+  const bi = brandOf(a);
   return {
     id: a.id, name: a.name, type: a.type, typeLabel: a.typeLabel, icon: a.icon, currency: a.currency,
     institution: a.institution || '', card_no: a.card_no || '', is_credit: !!a.is_credit, isLiability: !!a.isLiability,
     billing_mode: a.billing_mode || 'statement', bill_day: a.bill_day, due_day: a.due_day, due_month_offset: a.due_month_offset,
-    days_until_due: a.days_until_due, include_in_net: !!a.include_in_net, brand: brandClass(a),
+    days_until_due: a.days_until_due, include_in_net: !!a.include_in_net, brand: bi.brandClass,
+    logo_key: bi.logo ? bi.logo.key : '', squircle_char: bi.squircleChar,
     balance_fmt: helpers.money(a.balance_cents, a.currency),
     used_fmt: helpers.money(a.used_cents, a.currency),
     limit_fmt: a.credit_limit ? helpers.money(a.credit_limit, a.currency) : '',
@@ -385,6 +539,10 @@
       return { title: t.merchant || t.note || t.category_name || t.type, date: t.txn_date, amount: helpers.money(t.amount_cents, t.currency), out: ['expense','fee','lend','repay_pay'].includes(t.type) };
     })
   };
+})).replace(/</g, '\\u003c') %></script>
+
+<script id="bankLogosCatalogData" type="application/json"><%- JSON.stringify(bankLogos.LOGOS.map(function(l){
+  return { key: l.key, name: l.name, mode: l.mode, bg: l.bg, fg: l.fg, passFg: l.passFg || '#FFFFFF', grad: l.grad, innerHtml: bankLogos.renderInnerHtml(l) };
 })).replace(/</g, '\\u003c') %></script>
 
 <script>
@@ -454,13 +612,25 @@
   var dataEl = document.getElementById('accountsInspectorData');
   var accMap = {};
   try { JSON.parse(dataEl ? dataEl.textContent : '[]').forEach(function(x){ accMap[String(x.id)] = x; }); } catch (_) {}
+  var logoCatalogEl = document.getElementById('bankLogosCatalogData');
+  var logoMap = {};
+  try { JSON.parse(logoCatalogEl ? logoCatalogEl.textContent : '[]').forEach(function(l){ logoMap[l.key] = l; }); } catch (_) {}
   function escHtml(s){ return String(s || '').replace(/[&<>"']/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
   function selectInspector(id) {
     var a = accMap[String(id)];
     if (!a || !document.getElementById('accountInspector')) return;
     document.querySelectorAll('.account-entry').forEach(function(el){ el.classList.toggle('is-selected', el.dataset.accId === String(id)); });
     var pass = document.getElementById('insPass');
+    var lg = a.logo_key ? logoMap[a.logo_key] : null;
     pass.className = 'v4-pass ' + a.brand;
+    pass.style.background = lg ? lg.grad : '';
+    pass.style.color = lg ? lg.passFg : '';
+    var insLogo = document.getElementById('insLogoBadge');
+    if (insLogo) {
+      insLogo.className = 'v4-pass-logo' + (lg ? (' logo-' + lg.mode) : '');
+      if (lg) insLogo.innerHTML = lg.innerHtml;
+      else insLogo.textContent = a.squircle_char || a.icon || '💳';
+    }
     document.getElementById('insTypeLabel').textContent = a.typeLabel + (a.is_credit ? (a.billing_mode === 'revolving' ? ' · 随借随还' : ' · 账单制') : '');
     document.getElementById('insName').textContent = a.name;
     document.getElementById('insDueBadge').textContent = a.is_credit && a.days_until_due !== null ? (a.days_until_due + '天后还') : a.currency;
@@ -520,7 +690,88 @@
     });
   });
 
-  // New account form: credit presets + positive debt preview
+  // Interactive Bank / Platform Logo Pickers (shared by New & Edit forms)
+  function updateLogoPickerUI(form, logoKey, labelOverride) {
+    var input = form.querySelector('.acc-logo-input');
+    var picker = form.querySelector('[data-logo-picker]');
+    if (!input || !picker) return;
+    input.value = logoKey || '';
+    var lg = logoKey ? logoMap[logoKey] : null;
+    var preview = picker.querySelector('.acc-logo-preview');
+    var labelEl = picker.querySelector('.acc-logo-label');
+    var iconInput = form.querySelector('input[name="icon"]');
+    if (preview) {
+      preview.className = 'acc-squircle acc-logo-preview' + (lg ? (' has-logo logo-' + lg.mode) : '');
+      preview.style.background = lg ? lg.bg : '';
+      preview.style.color = lg ? lg.fg : '';
+      if (lg) preview.innerHTML = lg.innerHtml;
+      else preview.textContent = (iconInput && iconInput.value) || '💳';
+    }
+    if (labelEl) {
+      labelEl.textContent = labelOverride || (lg ? ('已选：' + lg.name) : '未指定（按名称自动识别或使用默认图标）');
+    }
+    picker.querySelectorAll('[data-logo-pick]').forEach(function(btn){
+      btn.classList.toggle('active', btn.dataset.logoPick === (logoKey || ''));
+    });
+  }
+  document.querySelectorAll('[data-logo-picker]').forEach(function(picker){
+    var form = picker.closest('form');
+    if (!form) return;
+    picker.querySelectorAll('[data-logo-pick]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var k = btn.dataset.logoPick;
+        var nm = btn.dataset.logoName || '';
+        updateLogoPickerUI(form, k);
+        var instIn = form.querySelector('input[name="institution"]');
+        if (instIn && !instIn.value.trim() && nm) instIn.value = nm;
+      });
+    });
+    var clearBtn = picker.querySelector('[data-logo-clear]');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function(){
+        updateLogoPickerUI(form, '', '已恢复默认图标');
+      });
+    }
+    var logoSearch = picker.querySelector('[data-logo-search]');
+    if (logoSearch) {
+      logoSearch.addEventListener('input', function(){
+        var q = logoSearch.value.trim().toLowerCase();
+        picker.querySelectorAll('[data-logo-group]').forEach(function(grp){
+          var visible = 0;
+          grp.querySelectorAll('[data-logo-pick]').forEach(function(btn){
+            var hay = btn.dataset.logoSearchText || '';
+            var ok = !q || hay.indexOf(q) !== -1;
+            btn.classList.toggle('hidden', !ok);
+            if (ok) visible++;
+          });
+          grp.classList.toggle('hidden', visible === 0);
+        });
+      });
+    }
+    var iconIn = form.querySelector('input[name="icon"]');
+    if (iconIn) {
+      iconIn.addEventListener('input', function(){
+        var hidden = form.querySelector('.acc-logo-input');
+        if (hidden && !hidden.value) updateLogoPickerUI(form, '');
+      });
+    }
+  });
+
+  // New account form: clear type guide + presets (asset & credit) + positive debt preview
+  var TYPE_GUIDES = {
+    cash: { nature: 'asset', title: '现金', desc: '日常钱包与零钱，正数计入家庭总资产。' },
+    debit: { nature: 'asset', title: '储蓄卡', desc: '银行借记卡/工资卡，正数计入家庭总资产，支持消费、转账、还款与投资买入。' },
+    virtual: { nature: 'asset', title: '支付账户', desc: '微信零钱、支付宝余额等电子钱包，正数计入家庭总资产。' },
+    prepaid: { nature: 'asset', title: '充值卡', desc: '饭卡、交通卡、商超预付卡，正数计入家庭总资产。' },
+    investment: { nature: 'asset', title: '投资账户', desc: '基金、股票、银行理财账户，可在「投资与持仓」绑定代码每日自动结算盈亏。' },
+    credit: { nature: 'liability', title: '信用卡', desc: '银行信用卡，待还欠款自动按负数计入负债，支持固定账单日归集与还款。' },
+    credit_line: { nature: 'liability', title: '消费信用（花呗/白条）', desc: '花呗、白条、月付、分付等信用额度，欠款自动计入负债，支持账单制或随借随还。' },
+    loan: { nature: 'liability', title: '贷款', desc: '房贷、车贷、消费贷等长期负债账户（建议在「贷款与信用账户」建立分期合同）。' },
+    receivable: { nature: 'asset', title: '应收款', desc: '他人欠自己的应收资金（日常亲友借出建议在「借钱台账」登记）。' },
+    payable: { nature: 'liability', title: '应付款', desc: '欠他人的应付资金（日常亲友借入建议在「借钱台账」登记）。' },
+    other: { nature: 'asset', title: '其他账户', desc: '自定义资产账户，正数计入总资产。' },
+  };
+  var newForm = document.getElementById('new-account-form');
   var sel = document.getElementById('new-acc-type');
   var debtWrap = document.getElementById('new-acc-debt-wrap');
   var initWrap = document.getElementById('new-acc-initial-wrap');
@@ -530,13 +781,38 @@
   var limitIn = document.getElementById('new-acc-limit');
   var debtIn = document.getElementById('new-acc-debt');
   var modeSel = document.getElementById('new-acc-billing-mode');
+  var creditFieldGrid = newForm ? newForm.querySelector('.account-credit-fields') : null;
   function syncNewCreditUI() {
     if (!sel) return;
-    var isCredit = sel.value === 'credit' || sel.value === 'credit_line';
+    var val = sel.value;
+    var isCredit = val === 'credit' || val === 'credit_line';
+    var guide = TYPE_GUIDES[val] || TYPE_GUIDES.other;
+    var natureEl = document.getElementById('new-acc-type-nature');
+    var titleEl = document.getElementById('new-acc-type-title');
+    var descEl = document.getElementById('new-acc-type-desc');
+    if (natureEl) {
+      natureEl.textContent = guide.nature === 'liability' ? '负债账户' : '资产账户';
+      natureEl.className = 'v4-preset-tag ' + guide.nature;
+    }
+    if (titleEl) titleEl.textContent = guide.title;
+    if (descEl) descEl.textContent = guide.desc;
+    document.querySelectorAll('[data-type-pick]').forEach(function(btn){
+      btn.classList.toggle('active', btn.dataset.typePick === val);
+    });
     if (debtWrap) debtWrap.classList.toggle('hidden', !isCredit);
     if (initWrap) initWrap.classList.toggle('hidden', isCredit);
     if (previewEl) previewEl.classList.toggle('hidden', !isCredit);
     if (autoBillWrap) autoBillWrap.classList.toggle('hidden', !isCredit || (modeSel && modeSel.value === 'revolving'));
+    if (creditFieldGrid) {
+      creditFieldGrid.querySelectorAll('.field').forEach(function(fld){
+        var inp = fld.querySelector('input,select');
+        var nm = inp ? inp.name : '';
+        if (['credit_limit', 'billing_mode', 'bill_day', 'due_day', 'due_month_offset'].includes(nm)) {
+          var hideRevolving = modeSel && modeSel.value === 'revolving' && ['bill_day', 'due_day', 'due_month_offset'].includes(nm);
+          fld.classList.toggle('hidden', !isCredit || hideRevolving);
+        }
+      });
+    }
     if (isCredit && previewVal) {
       var lim = parseFloat(limitIn && limitIn.value) || 0;
       var debt = Math.max(0, parseFloat(debtIn && debtIn.value) || 0);
@@ -544,10 +820,19 @@
       previewVal.textContent = (lim > 0 ? ('可用额度 ¥' + avail.toFixed(2) + ' · ') : '') + '计入负债 -¥' + debt.toFixed(2);
     }
   }
+  document.querySelectorAll('[data-type-pick]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      if (!sel) return;
+      document.querySelectorAll('[data-preset]').forEach(function(b){ b.classList.remove('active'); });
+      sel.value = btn.dataset.typePick;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
   if (sel) sel.addEventListener('change', function(){
     var map = { cash:'💵', debit:'🏦', credit_line:'⚡', credit:'💳', virtual:'📱', prepaid:'🎫', investment:'📈', receivable:'📥', payable:'📤', loan:'🏚️', other:'📦' };
     var iconInput = document.getElementById('new-acc-icon');
     if (iconInput && map[sel.value]) iconInput.value = map[sel.value];
+    if (newForm && !document.getElementById('new-acc-logo-key').value) updateLogoPickerUI(newForm, '');
     syncNewCreditUI();
   });
   if (limitIn) limitIn.addEventListener('input', syncNewCreditUI);
@@ -561,13 +846,18 @@
       sel.value = p.type; sel.dispatchEvent(new Event('change', { bubbles: true }));
       document.getElementById('new-acc-icon').value = p.icon;
       document.getElementById('new-acc-inst').value = p.institution || '';
-      modeSel.value = p.billing_mode || 'statement'; modeSel.dispatchEvent(new Event('change', { bubbles: true }));
-      document.getElementById('new-acc-bill-day').value = p.bill_day || '';
-      document.getElementById('new-acc-due-day').value = p.due_day || '';
-      document.getElementById('new-acc-due-offset').value = String(p.due_month_offset ?? 1);
-      document.getElementById('new-acc-due-offset').dispatchEvent(new Event('change', { bubbles: true }));
+      if (newForm) updateLogoPickerUI(newForm, p.logo_key || '');
+      var isCred = p.type === 'credit' || p.type === 'credit_line';
+      if (isCred) {
+        modeSel.value = p.billing_mode || 'statement'; modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+        document.getElementById('new-acc-bill-day').value = p.bill_day || '';
+        document.getElementById('new-acc-due-day').value = p.due_day || '';
+        document.getElementById('new-acc-due-offset').value = String(p.due_month_offset ?? 1);
+        document.getElementById('new-acc-due-offset').dispatchEvent(new Event('change', { bubbles: true }));
+      }
       syncNewCreditUI();
-      document.getElementById('new-acc-limit').focus();
+      if (isCred) document.getElementById('new-acc-limit').focus();
+      else document.getElementById('new-acc-name').focus();
     });
   });
   syncNewCreditUI();

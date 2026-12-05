@@ -2,6 +2,7 @@
 // Shared templates remain immutable. A ledger gets private copies on first edit.
 const { all, get, run, tx, nowStr, getSetting, setSetting } = require('../db');
 const u = require('./util');
+const catIcons = require('./category-icons');
 
 function resolveId(ledgerId, id) {
   const n = Number(id);
@@ -75,7 +76,7 @@ function create(ledgerId,body) {
   const kind=body.kind==='income'?'income':'expense';
   const parent=body.parent_id ? find(ledgerId,body.parent_id,true) : null;
   if (body.parent_id && (!parent || parent.parent_id || parent.kind!==kind)) throw new Error('请选择当前账本同类型的有效一级分类');
-  return run('INSERT INTO categories(ledger_id,name,kind,parent_id,icon,color,is_system,sort_order) VALUES(?,?,?,?,?,?,0,999)',ledgerId,name,kind,parent?.id||null,String(body.icon||'🏷️').slice(0,8),u.safeColor(body.color,parent?.color||'#8c8c8c')).lastInsertRowid;
+  return run('INSERT INTO categories(ledger_id,name,kind,parent_id,icon,color,is_system,sort_order) VALUES(?,?,?,?,?,?,0,999)',ledgerId,name,kind,parent?.id||null,catIcons.normalizeIcon(body.icon,'🏷️'),u.safeColor(body.color,parent?.color||'#8c8c8c')).lastInsertRowid;
 }
 function update(ledgerId,id,body) {
   return tx(() => {
@@ -93,7 +94,7 @@ function update(ledgerId,id,body) {
         parentId=parent.id;
       }
     }
-    run('UPDATE categories SET name=?,icon=?,color=?,parent_id=? WHERE id=? AND ledger_id=?',name,String(body.icon||c.icon).slice(0,8),u.safeColor(body.color,c.color),parentId,c.id,ledgerId);
+    run('UPDATE categories SET name=?,icon=?,color=?,parent_id=? WHERE id=? AND ledger_id=?',name,catIcons.normalizeIcon(body.icon,c.icon),u.safeColor(body.color,c.color),parentId,c.id,ledgerId);
     return c.id;
   });
 }
