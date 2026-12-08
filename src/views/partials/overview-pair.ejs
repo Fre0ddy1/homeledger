@@ -8,7 +8,7 @@
     <p class="help"><%= group.hint %></p>
     <div class="overview-metrics">
       <% [['expense','expense'],['income','income'],['net','']].forEach(function(pair,i){var value=group.sum[pair[0]],base=group.prev[pair[0]],delta=base>0?(value-base)/base*100:null; %>
-      <div><span class="small muted"><%= group.labels[i] %></span><div class="overview-value amount <%= i===2&&value<0?'expense':pair[1] %>"><%= helpers.money(value) %></div><span class="tiny muted"><% if(i===2){ %>共 <%= group.sum.count %> 笔<% }else if(delta===null){ %>上月暂无可比数据<% }else{ %>较上月 <%= delta>=0?'+':'' %><%= delta.toFixed(1) %>%<% } %></span></div>
+      <div><span class="small muted"><%= group.labels[i] %></span><div class="overview-value amount <%= i===2 ? 'is-hero' : 'is-sub' %> <%= i===2&&value<0?'expense':pair[1] %>"><%= helpers.money(value) %></div><span class="tiny muted"><% if(i===2){ %>共 <%= group.sum.count %> 笔<% }else if(delta===null){ %>上月暂无可比数据<% }else{ %>较上月 <%= delta>=0?'+':'' %><%= delta.toFixed(1) %>%<% } %></span></div>
       <% }); %>
     </div>
   </section>

@@ -11,9 +11,7 @@
 </nav>
 
 <div class="notice info mb16">
-  管好每一个「自动续费」：软件、会员、云盘、服务器……填一次，之后到期自动记账、到期前提醒你，
-  还能一眼看出<b>每月固定被扣走多少钱</b>、哪些该退了。
-  <span class="muted">与「定期记账」的区别：定期记账管房租工资等任意固定收支，这里专门管订阅制消费。</span>
+  <p>管好每一个「自动续费」：软件、会员、云盘、服务器……填一次，之后到期自动记账、到期前提醒你，还能一眼看出<b>每月固定被扣走多少钱</b>、哪些该退了。<span class="muted">与「定期记账」的区别：定期记账管房租工资等任意固定收支，这里专门管订阅制消费。</span></p>
 </div>
 
 <div class="grid grid-4 mb16">
@@ -26,18 +24,18 @@
   </div>
   <div class="stat">
     <div class="label">每月固定支出</div>
-    <div class="value amount expense"><%= helpers.fmtAmount(sums.monthlyTotal) %></div>
+    <div class="value amount expense"><%= helpers.money(sums.monthlyTotal) %></div>
     <div class="delta">按当前生效订阅摊平到每月</div>
   </div>
   <div class="stat">
     <div class="label">每年合计</div>
-    <div class="value amount expense"><%= helpers.fmtAmount(sums.annualTotal) %></div>
+    <div class="value amount expense"><%= helpers.money(sums.annualTotal) %></div>
     <div class="delta">年付 / 半年付 <%= sums.annualPaidCount %> 项已按周期摊平</div>
   </div>
   <div class="stat">
     <div class="label">本月待扣 / 已扣</div>
     <div class="value"><%= sums.dueThisMonth %> <span class="tiny muted">笔</span></div>
-    <div class="delta">本月已扣 <%= helpers.fmtAmount(sums.thisMonthCharged) %><%= sums.upcoming ? ' · 最近 ' + sums.upcoming.name + ' ' + sums.upcoming.dueLabel : '' %></div>
+    <div class="delta">本月已扣 <%= helpers.money(sums.thisMonthCharged) %><%= sums.upcoming ? ' · 最近 ' + sums.upcoming.name + ' ' + sums.upcoming.dueLabel : '' %></div>
   </div>
 </div>
 
@@ -85,7 +83,8 @@
     <% if (!sums.items.length) { %>
       <div class="card">
         <div class="empty">
-          <span class="big">🧾</span>还没有订阅
+          <span class="empty-ico"><svg class="icon"><use href="#i-receipt"></use></svg></span>
+          <b>还没有订阅</b>
           <div class="small mt8">填写订阅信息，例如「Netflix 每月 45 元」，也可展开常用服务快选</div>
         </div>
       </div>
@@ -101,7 +100,7 @@
         <div class="card mb12">
           <div class="row between">
             <div class="row" style="gap:10px;align-items:flex-start">
-              <div style="font-size:26px;line-height:1.1"><%= it.icon %></div>
+              <div class="cat-ico-inline" style="font-size:24px;line-height:1.1"><%- helpers.catIconHtml(it.icon, '🧾') %></div>
               <div>
                 <h2 style="margin:0">
                   <%= it.name %>
@@ -209,10 +208,12 @@
       <form method="post" action="<%= isEdit ? '/subscriptions/' + s.id : '/subscriptions' %>" id="sub-form">
         <input type="hidden" name="_csrf" value="<%= csrf %>">
 
-        <div class="form-fields identity-fields">
-          <div class="field"><label>图标</label><input type="text" name="icon" value="<%= val('icon','🧾') %>" maxlength="4"></div>
+        <div class="form-fields">
           <div class="field"><label>订阅名称</label><input type="text" name="name" value="<%= val('name','') %>" placeholder="例如：Netflix" required></div>
           <div class="field"><label>套餐 / 说明（选填）</label><input type="text" name="plan" value="<%= val('plan','') %>" placeholder="例如：高级会员 · 4人共享"></div>
+        </div>
+        <div class="mb12">
+          <%- include('partials/category-icon-picker',{fieldId:'sub-icon-input',iconValue:val('icon','🧾')}) %>
         </div>
         <div class="form-fields subscription-charge">
           <div class="field"><label>每期金额</label><input type="text" name="amount" inputmode="decimal" value="<%= s.amount_cents?(s.amount_cents/100).toFixed(2):'' %>" placeholder="45.00" required></div>
@@ -253,7 +254,11 @@
   document.querySelectorAll('.sub-preset').forEach(function (btn) {
     btn.addEventListener('click', function () {
       form.querySelector('[name=name]').value = btn.dataset.name || '';
-      form.querySelector('[name=icon]').value = btn.dataset.icon || '🧾';
+      var iconInp = form.querySelector('[name=icon]');
+      if (iconInp) {
+        iconInp.value = btn.dataset.icon || '🧾';
+        iconInp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
       var cyc = form.querySelector('[name=cycle]');
       cyc.value = btn.dataset.cycle || 'monthly';
       cyc.dispatchEvent(new Event('change', { bubbles: true }));

@@ -29,7 +29,7 @@
       </div>
 
       <div class="dropzone" id="ai-dropzone">
-        <span class="big">📷</span>
+        <span class="dropzone-ico"><svg class="icon"><use href="#i-camera"></use></svg></span>
         <div class="bold">把账单截图拖到这里，或点击选择</div>
         <div class="muted small mt8">支持支付宝 / 微信 / 银行 App / 购物订单截图，一次最多 6 张，每张不超过 8MB</div>
         <input type="file" id="ai-file" accept="image/*" multiple class="hidden">
@@ -82,7 +82,7 @@
     <div class="card">
       <div class="card-head"><h2>识别历史</h2><a class="btn btn-sm btn-ghost" href="/attachments">全部 →</a></div>
       <% if (!recent.length) { %>
-        <div class="empty" style="padding:18px"><span class="big">🖼️</span>还没有上传过截图</div>
+        <div class="empty" style="padding:18px"><span class="empty-ico"><svg class="icon"><use href="#i-image"></use></svg></span>还没有上传过截图</div>
       <% } %>
       <div class="gallery">
         <% recent.forEach(function(a){ %>

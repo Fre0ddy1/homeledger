@@ -350,9 +350,10 @@ router.post('/goals', auth.requireLogin, auth.requireLedgerWrite, (req, res) => 
     try { require('../lib/account-policy').validate(ledgerId, 'transfer', accountId, accountId); }
     catch (e) { res.flash('error', e.message); return res.redirect('/goals'); }
   }
+  const categoryIcons = require('../lib/category-icons');
   run(
     'INSERT INTO goals (ledger_id, name, icon, target_cents, saved_cents, account_id, target_date, status, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
-    ledgerId, name.slice(0, 30), req.body.icon || '🎯', target, u.parseAmountToCents(req.body.saved_amount),
+    ledgerId, name.slice(0, 30), categoryIcons.normalizeIcon(req.body.icon, '🎯'), target, u.parseAmountToCents(req.body.saved_amount),
     accountId, req.body.target_date || null, 'active',
     req.body.note ? String(req.body.note).slice(0, 200) : null, nowStr()
   );

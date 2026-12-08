@@ -58,9 +58,10 @@ function readForm(body, userId, fallbackCycleN = null) {
   }
   const anchorDay = Math.max(1, Math.min(31, Number(next.slice(8, 10)) || 1));
 
+  const categoryIcons = require('../lib/category-icons');
   return {
     name: name.slice(0, 40),
-    icon: String(body.icon || '🧾').slice(0, 8) || '🧾',
+    icon: categoryIcons.normalizeIcon(body.icon, '🧾'),
     plan: body.plan ? String(body.plan).slice(0, 40) : null,
     vendor_url: u.safeExternalUrl(body.vendor_url),
     amount_cents: Math.abs(amount),

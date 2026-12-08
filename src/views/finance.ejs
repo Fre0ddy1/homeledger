@@ -2,19 +2,26 @@
    var creditLines = (cards || []).filter(function(c){ return c.type === 'credit_line'; });
    var creditCards = (cards || []).filter(function(c){ return c.type !== 'credit_line'; });
 %>
-<div class="notice info mb16">亲友之间的借出、借入请使用<a href="/debts">借钱台账</a>。这里统一管理贷款合同、消费信用（花呗 / 白条 / 月付 / 分付）与银行信用卡；还本不算支出，实际利息与手续费才计入费用。</div>
+<div class="notice info mb16"><p>亲友之间的借出、借入请使用<a href="/debts">借钱台账</a>。这里统一管理贷款合同、消费信用（花呗 / 白条 / 月付 / 分付）与银行信用卡；还本不算支出，实际利息与手续费才计入费用。</p></div>
 <div class="finance-grid"><div class="finance-ledgers">
   <section class="card">
     <div class="card-head"><h2>消费信用（花呗 / 白条 / 月付 / 分付）</h2><a class="btn btn-sm" href="/accounts#new-account">添加消费信用</a></div>
     <% if(!creditLines.length){ %><div class="empty">还没有消费信用账户，可在<a href="/accounts#new-account">账户管理</a>一键套用花呗、京东白条、美团月付或微信分付模板创建。</div><% } %>
-    <% creditLines.forEach(function(c){ %>
+    <% creditLines.forEach(function(c){ var ab = helpers.accountBrand(c); %>
       <div class="finance-item">
-        <div>
-          <div class="row wrap" style="gap:6px"><b><%= c.name %></b><span class="chip <%= c.billing_mode === 'revolving' ? 'income' : '' %>"><%= c.billing_mode === 'revolving' ? '随借随还' : '账单制' %></span></div>
-          <p class="small muted">
-            <% if (c.billing_mode === 'revolving') { %>无固定账单日 · 随时可还<% } else if (c.bill_day) { %>每月 <%= c.bill_day %> 日出账 · <%= Number(c.due_month_offset ?? c.account_due_month_offset ?? 1) === 0 ? '同月' : '次月' %><%= c.due_day || c.account_due_day || '' %>日还款<% } else { %>待设置账期<% } %>
-            <% if (c.credit_limit) { %> · 可用 <%= helpers.money(c.available_cents, c.currency) %> / 额度 <%= helpers.money(c.credit_limit, c.currency) %><% } %>
-          </p>
+        <div class="brand-row-item" style="align-items:flex-start">
+          <% if (ab.logo) { %>
+            <span class="brand-badge-sm has-logo logo-<%= ab.logo.mode %>" style="background:<%= ab.logo.bg %>;color:<%= ab.logo.fg %>;margin-top:2px" aria-hidden="true"><%- ab.logo.innerHtml %></span>
+          <% } else { %>
+            <span class="brand-badge-sm" style="margin-top:2px" aria-hidden="true"><%= c.icon || ab.ch %></span>
+          <% } %>
+          <div style="min-width:0">
+            <div class="row wrap" style="gap:6px"><b><%= c.name %></b><span class="chip <%= c.billing_mode === 'revolving' ? 'income' : '' %>"><%= c.billing_mode === 'revolving' ? '随借随还' : '账单制' %></span></div>
+            <p class="small muted">
+              <% if (c.billing_mode === 'revolving') { %>无固定账单日 · 随时可还<% } else if (c.bill_day) { %>每月 <%= c.bill_day %> 日出账 · <%= Number(c.due_month_offset ?? c.account_due_month_offset ?? 1) === 0 ? '同月' : '次月' %><%= c.due_day || c.account_due_day || '' %>日还款<% } else { %>待设置账期<% } %>
+              <% if (c.credit_limit) { %> · 可用 <%= helpers.money(c.available_cents, c.currency) %> / 额度 <%= helpers.money(c.credit_limit, c.currency) %><% } %>
+            </p>
+          </div>
         </div>
         <div class="right">
           <b class="amount <%= c.used_cents > 0 ? 'expense' : '' %>"><%= helpers.money(c.used_cents, c.currency) %></b>
@@ -36,11 +43,18 @@
   <section class="card">
     <div class="card-head"><h2>银行信用卡</h2><a class="btn btn-sm" href="/accounts">管理账户</a></div>
     <% if(!creditCards.length){ %><div class="empty">先在账户管理中新建信用卡账户。</div><% } %>
-    <% creditCards.forEach(function(c){ %>
+    <% creditCards.forEach(function(c){ var ab = helpers.accountBrand(c); %>
       <div class="finance-item">
-        <div>
-          <b><%= c.name %></b>
-          <p class="small muted"><%= c.bill_day ? '每月 ' + c.bill_day + ' 日出账' : '待设置账期' %><% if (c.credit_limit) { %> · 可用 <%= helpers.money(c.available_cents, c.currency) %><% } %></p>
+        <div class="brand-row-item" style="align-items:flex-start">
+          <% if (ab.logo) { %>
+            <span class="brand-badge-sm has-logo logo-<%= ab.logo.mode %>" style="background:<%= ab.logo.bg %>;color:<%= ab.logo.fg %>;margin-top:2px" aria-hidden="true"><%- ab.logo.innerHtml %></span>
+          <% } else { %>
+            <span class="brand-badge-sm" style="margin-top:2px" aria-hidden="true"><%= c.icon || ab.ch %></span>
+          <% } %>
+          <div style="min-width:0">
+            <b><%= c.name %></b>
+            <p class="small muted"><%= c.bill_day ? '每月 ' + c.bill_day + ' 日出账' : '待设置账期' %><% if (c.credit_limit) { %> · 可用 <%= helpers.money(c.available_cents, c.currency) %><% } %></p>
+          </div>
         </div>
         <div class="right">
           <b class="amount <%= c.used_cents > 0 ? 'expense' : '' %>"><%= helpers.money(Math.max(0,-c.balance_cents), c.currency) %></b>
@@ -73,7 +87,21 @@
 <aside class="finance-register"><% if(canWrite(ledger.role)){ %><section class="card finance-create"><div class="card-head"><h2>登记贷款</h2><span class="chip">期初负债不会生成消费</span></div><form data-timezone="<%= Intl.DateTimeFormat().resolvedOptions().timeZone %>" method="post" action="/finance/loans" class="finance-form"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="operation_key" value="<%= createTimeDraft?.operation_key||operationKey %>"><%- include('partials/transaction-time-draft',{draft:createTimeDraft}) %>
 <div class="finance-fields"><div class="field"><label>名称</label><input type="text" name="name" placeholder="例如：家用车贷" required maxlength="60"></div><div class="field"><label>贷款类型</label><select name="kind"><option value="loan">银行贷款</option><option value="car">车贷</option><option value="mortgage">房贷</option></select></div><div class="field"><label>银行或机构</label><input type="text" name="institution" maxlength="60"></div></div>
 <div class="finance-fields"><div class="field"><label>原始本金（元）</label><input type="text" name="original_principal" inputmode="decimal" required></div><div class="field"><label>当前剩余本金（元）</label><input type="text" name="remaining_principal" inputmode="decimal" required></div></div>
-<div class="field"><label>登记方式</label><select name="opening_mode"><option value="snapshot" <%= !createTimeDraft||createTimeDraft.opening_mode==='snapshot'?'selected':'' %>>登记当前负债，不移动资金</option><option value="disbursement" <%= createTimeDraft?.opening_mode==='disbursement'?'selected':'' %>>新放款，同时记录到账</option></select></div>
-<div class="finance-fields"><div class="field"><label>接管已有贷款账户（可选）</label><select name="account_id"><option value="">新建贷款账户</option><% form.accounts.filter(a=>a.type==='loan').forEach(a=>{ %><option value="<%= a.id %>"><%= a.name %> · <%= helpers.money(a.balance_cents) %></option><% }); %></select></div><div class="field"><label>新放款的收款账户</label><select name="funding_account_id"><option value="">登记当前负债无需选择</option><% form.accounts.filter(a=>!['credit','credit_line','loan','payable','receivable'].includes(a.type)).forEach(a=>{ %><option value="<%= a.id %>"><%= a.name %><%= a.type_label?' · '+a.type_label:'' %></option><% }); %></select></div></div>
-<div class="field"><label>新放款到账时刻（可选）</label><input type="time" name="time" step="1" value="<%= createTimeDraft?.time??'' %>"><div class="row mt8"><button type="button" class="btn btn-sm hidden" data-txn-time-clear>清除时刻</button></div><p class="help">仅“新放款，同时记录到账”使用；日期沿用下方起始日期，不知道几点可留空。</p></div>
-<%- include('partials/finance-plan-fields',{params:{start_date:createTimeDraft?.start_date??today,due_day:20,term_n:12,annual_rate:0,method:'equal_payment'}}) %><button class="btn btn-primary">创建贷款与还款计划</button></form></section><% } %></aside></div>
+<div class="field"><label>登记方式</label><select name="opening_mode" id="loan-opening-mode"><option value="snapshot" <%= !createTimeDraft||createTimeDraft.opening_mode==='snapshot'?'selected':'' %>>登记当前负债，不移动资金</option><option value="disbursement" <%= createTimeDraft?.opening_mode==='disbursement'?'selected':'' %>>新放款，同时记录到账</option></select></div>
+<div class="finance-fields"><div class="field"><label>接管已有贷款账户（可选）</label><select name="account_id"><option value="">新建贷款账户</option><% form.accounts.filter(a=>a.type==='loan').forEach(a=>{ %><option value="<%= a.id %>"><%= a.name %> · <%= helpers.money(a.balance_cents) %></option><% }); %></select></div><div class="field <%= !createTimeDraft||createTimeDraft.opening_mode!=='disbursement'?'hidden':'' %>" data-disbursement-only><label>新放款的收款账户</label><select name="funding_account_id"><option value="">请选择收款账户…</option><% form.accounts.filter(a=>!['credit','credit_line','loan','payable','receivable'].includes(a.type)).forEach(a=>{ %><option value="<%= a.id %>"><%= a.name %><%= a.type_label?' · '+a.type_label:'' %></option><% }); %></select></div></div>
+<div class="field <%= !createTimeDraft||createTimeDraft.opening_mode!=='disbursement'?'hidden':'' %>" data-disbursement-only><label>新放款到账时刻（可选）</label><input type="time" name="time" step="1" value="<%= createTimeDraft?.time??'' %>"><div class="row mt8"><button type="button" class="btn btn-sm hidden" data-txn-time-clear>清除时刻</button></div><p class="help">日期沿用下方起始日期，不知道几点可留空。</p></div>
+<%- include('partials/finance-plan-fields',{params:{start_date:createTimeDraft?.start_date??today,due_day:20,term_n:12,annual_rate:0,method:'equal_payment'}}) %><button class="btn btn-primary">创建贷款与还款计划</button></form></section>
+<script>
+(function(){
+  var modeSel = document.getElementById('loan-opening-mode');
+  if (!modeSel) return;
+  function syncMode() {
+    var isDisb = modeSel.value === 'disbursement';
+    document.querySelectorAll('[data-disbursement-only]').forEach(function(el){
+      el.classList.toggle('hidden', !isDisb);
+    });
+  }
+  modeSel.addEventListener('change', syncMode);
+  syncMode();
+})();
+</script><% } %></aside></div>

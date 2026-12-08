@@ -489,7 +489,7 @@
     </div>
 
     <div class="row" style="gap:8px" id="insActions">
-      <a class="btn btn-dark" style="flex:1" id="insPrimaryBtn" href="<%= firstAcc.repay_url || ('/accounts/' + firstAcc.id) %>"><%= firstAcc.is_credit ? '记录还款' : '查看明细' %></a>
+      <a class="btn btn-dark" style="flex:1" id="insPrimaryBtn" href="<%= firstAcc.is_credit ? (firstAcc.repay_url || '/transactions/new?type=repayment') : ('/transactions/new?account_id=' + firstAcc.id) %>"><%= firstAcc.is_credit ? '记录还款' : '记一笔' %></a>
       <a class="btn" style="flex:1" id="insDetailBtn" href="/accounts/<%= firstAcc.id %>">流水明细</a>
       <% if(canWrite(ledger.role)){ %><button type="button" class="btn" id="insEditBtn" data-id="<%= firstAcc.id %>">编辑</button><% } %>
     </div>
@@ -642,8 +642,8 @@
     document.getElementById('insKpi2Label').textContent = a.is_credit ? '额度使用率' : '近30天流出';
     document.getElementById('insKpi2Val').textContent = a.is_credit ? (a.util_pct !== null ? a.util_pct + '%' : '—') : a.flow_out;
     var pBtn = document.getElementById('insPrimaryBtn');
-    pBtn.href = a.repay_url;
-    pBtn.textContent = a.is_credit ? '记录还款' : '查看明细';
+    pBtn.href = a.is_credit ? a.repay_url : ('/transactions/new?account_id=' + a.id);
+    pBtn.textContent = a.is_credit ? '记录还款' : '记一笔';
     document.getElementById('insDetailBtn').href = '/accounts/' + a.id;
     var insEditBtn = document.getElementById('insEditBtn');
     if (insEditBtn) insEditBtn.dataset.id = String(a.id);

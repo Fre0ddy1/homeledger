@@ -2,7 +2,7 @@
   var chartItems = items.map(function(c){return {name:c.name,value:c.total/100,color:c.color};});
 %>
 <section class="card dashboard-composition" data-dashboard-column="analysis" id="<%= kind %>-composition">
-  <div class="card-head"><div class="spacer"><div class="eyebrow"><%= kind === 'income' ? 'MONEY IN' : 'MONEY OUT' %></div><h2><%= title %></h2></div><span class="muted small"><%= monthLabel %></span></div>
+  <div class="card-head"><div class="spacer"><h2><%= title %></h2></div><span class="muted small"><%= monthLabel %></span></div>
   <% if(!items.length) { %>
     <div class="empty"><span class="empty-symbol"><svg class="icon lg"><use href="#i-chart-column"></use></svg></span><b>本月还没有<%= kind === 'income' ? '收入' : '支出' %>记录</b><p class="small mt8">记下第一笔，就能看见资金的去向。</p></div>
   <% } else { %>

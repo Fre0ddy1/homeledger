@@ -9,6 +9,7 @@
 [hidden] { display: none !important; }
 
 :root {
+  color-scheme: light;
   /* 中性色（冷灰调） */
   --bg: #f5f5f7;
   --bg-soft: #eeeef2;
@@ -53,6 +54,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #161618;
   --bg-soft: #1c1c1e;
   --card: #222225;
@@ -323,7 +325,7 @@ svg { vertical-align: middle; }
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   padding: 7px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
   background: var(--card); color: var(--text); font-size: var(--font-control); font-family: var(--font);
-  font-weight: 550; cursor: pointer; line-height: 1.45; transition: all .14s ease; white-space: nowrap;
+  font-weight: 550; cursor: pointer; line-height: 1.45; transition: background-color .14s ease, border-color .14s ease, color .14s ease, box-shadow .14s ease, transform .12s ease; white-space: nowrap;
   box-shadow: var(--shadow-sm);
   user-select: none; -webkit-user-select: none;
 }
@@ -410,6 +412,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 }
 .hl-select-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-select-label .ph { color: var(--faint); }
+.hl-select-label .opt-sub { margin-left: 6px; color: var(--muted); font-size: .92em; font-weight: 450; }
 .hl-select-caret { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); display: grid; place-items: center; transition: transform .16s; pointer-events: none; }
 .hl-select.open .hl-select-caret { transform: translateY(-50%) rotate(180deg); }
 .hl-select-menu {
@@ -536,8 +539,13 @@ a.chip, button.chip { font-family:var(--font); font-size:var(--font-control-smal
 .list-empty .big { font-size: 34px; display: block; margin-bottom: 8px; }
 
 /* 进度条 */
-.progress { background: var(--card-2); border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
-.progress i { display: block; height: 100%; border-radius: 99px; transition: width .4s; }
+.progress { position: relative; background: var(--card-2); border-radius: 99px; overflow: visible; border: 1px solid var(--border); }
+.progress i { display: block; height: 100%; border-radius: 99px; transition: width .4s ease; }
+.progress-pace {
+  position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 2px;
+  background: var(--text); opacity: .45; pointer-events: none;
+  box-shadow: 0 0 0 1px var(--card);
+}
 
 /* 图例 / 排行 */
 .legend-row, .rank-row {
@@ -572,7 +580,7 @@ a.rank-name:hover { color: var(--primary); opacity: 1; }
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   padding: 10px 4px; border-radius: var(--radius-sm); border: 1px solid var(--border);
   background: var(--card); cursor: pointer; font-size: 11.5px; color: var(--text-2);
-  text-align: center; transition: all .13s;
+  text-align: center; transition: border-color .13s ease, color .13s ease, background-color .13s ease, transform .13s ease, box-shadow .13s ease;
 }
 .cat-item:hover { border-color: var(--primary); color: var(--primary); transform: translateY(-1px); box-shadow: var(--shadow-sm); }
 .cat-item.selected { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); font-weight: 600; box-shadow: 0 0 0 1px var(--primary) inset; }
@@ -642,7 +650,7 @@ a.rank-name:hover { color: var(--primary); opacity: 1; }
 .dropzone {
   border: 2px dashed var(--border-strong); border-radius: var(--radius);
   padding: 32px 18px; text-align: center; cursor: pointer;
-  background: var(--card-2); transition: all .18s;
+  background: var(--card-2); transition: border-color .18s ease, background-color .18s ease;
 }
 .dropzone:hover, .dropzone.dragover { border-color: var(--primary); background: var(--primary-soft); }
 .dropzone .big { font-size: 32px; display: block; margin-bottom: 8px; }
@@ -1622,7 +1630,7 @@ textarea { background: var(--card-2); border-radius: 12px; }
 .txn-icon { border-radius: 13px; }
 .txn-title { line-height: 1.5; }
 .txn-day-head { position: static; padding-top: 12px; }
-.progress { background: var(--card-3); border-radius: 20px; overflow: hidden; }
+.progress { background: var(--card-3); border-radius: 20px; overflow: visible; }
 .progress i { border-radius: 20px; }
 .empty { padding: 32px 12px; color: var(--muted); }
 .empty b { color: var(--text-2); font-size: 14px; font-weight: 500; }

@@ -11,9 +11,9 @@
     <span class="spacer"></span>
     <a class="btn btn-sm btn-ghost" href="/calendar">本月</a>
     <span class="spacer"></span>
-    <span class="small">支出 <b class="amount expense"><%= helpers.fmtAmount(monthSummary.expense) %></b></span>
-    <span class="small">收入 <b class="amount income"><%= helpers.fmtAmount(monthSummary.income) %></b></span>
-    <span class="small">结余 <b class="amount <%= monthSummary.net >= 0 ? 'income' : 'expense' %>"><%= helpers.fmtAmount(monthSummary.net) %></b></span>
+    <span class="small">支出 <b class="amount expense"><%= helpers.money(monthSummary.expense) %></b></span>
+    <span class="small">收入 <b class="amount income"><%= helpers.money(monthSummary.income) %></b></span>
+    <span class="small">结余 <b class="amount <%= monthSummary.net >= 0 ? 'income' : 'expense' %>"><%= helpers.money(monthSummary.net) %></b></span>
   </div>
 </div>
 
@@ -38,10 +38,18 @@
     </div>
 
     <div class="card">
-      <div class="card-head"><h2>本月热力分布</h2></div>
+      <div class="card-head"><h2>本月每日支出走势</h2><span class="muted small">按日变化</span></div>
+      <% if (!days.some(function(d){ return d.expense > 0; })) { %>
+        <div class="empty" style="padding:20px 8px">本月暂无支出记录</div>
+      <% } else { %>
       <div class="chart-box">
-        <%- charts.calendarHeatmap({ month: month, days: days, today: today }) %>
+        <%- charts.lineChart({
+          labels: days.map(function(d){ return d.date.slice(8); }),
+          series: [{ name: '每日支出', color: '#d83b42', data: days.map(function(d){ return (d.expense || 0) / 100; }) }],
+          height: 190
+        }) %>
       </div>
+      <% } %>
     </div>
   </div>
 
@@ -53,8 +61,8 @@
       </div>
       <% var daySum = selectedRows.reduce(function(acc, t){ if (t.is_expense) acc.expense += t.amount_base_cents; if (t.is_income) acc.income += t.amount_base_cents; return acc; }, { expense: 0, income: 0 }); %>
       <div class="row between mb12">
-        <span class="small">支出 <b class="amount expense"><%= helpers.fmtAmount(daySum.expense) %></b></span>
-        <span class="small">收入 <b class="amount income"><%= helpers.fmtAmount(daySum.income) %></b></span>
+        <span class="small">支出 <b class="amount expense"><%= helpers.money(daySum.expense) %></b></span>
+        <span class="small">收入 <b class="amount income"><%= helpers.money(daySum.income) %></b></span>
         <a class="btn btn-sm btn-primary" href="/transactions/new?date=<%= selected %>">＋ 补记</a>
       </div>
       <% if (!selectedRows.length) { %>

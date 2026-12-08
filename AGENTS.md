@@ -40,6 +40,7 @@ DATA_DIR=./data-demo node scripts/seed-demo.js   # 演示数据（独立目录�
   txn（记账核心，软删除）、subscriptions（月末锚点/2-29 钳制，改前读注释）、scheduler（每日 + 30 分钟兜底）
 - `src/routes/openapi.js`：Bearer 令牌只存摘要、权限分层、分令牌频控、全量审计——安全语义勿放松
 - `public/js/`：原生 JS 渐进增强，服务端数据进 DOM 一律过 `esc()`；静态资源缓存戳 = 版本+mtime
+- 静态资源路由挂载在 **`/static`**（映射 `public/`）；所有页面引用 `public/` 下新增图片/SVG（如 `/static/img/banks/*.svg`）均须带 `/static/` 前缀并在回归中校验 HTTP 200
 - UI 任务必读 `docs/ui-development.md`：`app.css` 基础组件 → `workspace.css` 页面约束/材质；三种 layout 均须保持资源缓存戳
 - 借钱/金融改动必读 `docs/finance-development.md`；本金无分类，资金事实只来自账户/流水，核销及撤销恢复通过公共服务，禁止UI/API/导入手写SQL绕过关联保护
 - 定期执行必须走 `src/lib/recurring.js` 的规则ID+计划日期幂等记录；金融到期只提醒，不自动代记真实还款
@@ -60,6 +61,7 @@ DATA_DIR=./data-demo node scripts/seed-demo.js   # 演示数据（独立目录�
 - 内容卡片必须自然高度、按任务约束宽度；分类与标签自动换行，禁止为保持紧凑给普通内容添加内部纵向限高滚动
 - 修改公共 UI 必须主动复核所有受影响页面与设置/编辑变体、明暗主题及移动断点；不能仅凭无溢出断言宣称视觉验收完成
 - 全站 UI/UX 保持设计统一：同操作栏按钮须统一 `.btn` / `.btn-primary` / `.btn-danger` 风格与层级（禁混用无边框 `btn-ghost` 与内联改色）；禁止用裸 `<details><summary>` 小箭头一行字折叠承载核心功能，独立业务模块应以统一 `.card` 卡片直接呈现
+- 分类与账户支持 Emoji 与矢量 SVG 双轨图标（`svg:<key>` / `logo_key`）：写入必须过静态白名单规范化防 XSS 与截断；HTML 展示用图标渲染辅助函数（`helpers.catIconHtml` / `bankLogos.renderInnerHtml`），`<select><option>` 与纯文本导出用纯文本辅助函数（`helpers.catIconText`），严禁将 `svg:xxx` 内部标识透出到原生下拉框或导出文本
 - 开放 API 任何新增或变更（路由、参数、返回字段、权限边界）必须同步更新 `skills/homeledger-bookkeeping/` 与 `openclaw-skill/homeledger-bookkeeping/` 双副本，并保持静态自检双副本一致性通过
 - 数字靠统计（SQL）、语言靠模型：模型不做任何算术；AI 产出必须可溯源（原文依据或习惯统计），标注如实
 - 出网内容仅限账单原文 + 分类/账户名称清单 + 聚合值，不发完整流水；无 AI Key 时功能必须有降级路径

@@ -31,11 +31,37 @@
           <div class="field"><label>用户名（登录用）</label><input type="text" name="username" value="<%= user.username %>" required pattern="[A-Za-z0-9_\-.]{2,24}" title="2-24 位字母、数字或 _ - .">
             <div class="help">2-24 位，字母 / 数字 / _ - . ；修改后需用新用户名重新登录</div></div>
           <div class="field"><label>邮箱（可选）</label><input type="email" name="email" value="<%= user.email || '' %>"></div>
-          <div class="field"><label>头像颜色（无自传头像时显示）</label><input type="color" name="avatar_color" value="<%= user.avatar_color %>"></div>
+          <div class="field">
+            <label>头像颜色（无自传头像时显示）</label>
+            <div class="avatar-swatches" id="avatarSwatches">
+              <% ['#0071e3','#13c2c2','#248544','#d83b42','#e8890c','#7c5cf0','#eb2f96','#334155'].forEach(function(col){ %>
+                <button type="button" class="avatar-swatch <%= String(user.avatar_color||'').toLowerCase()===col ? 'active' : '' %>" data-swatch-color="<%= col %>" style="background:<%= col %>" title="选择颜色 <%= col %>" aria-label="选择头像颜色 <%= col %>"></button>
+              <% }); %>
+              <input type="color" name="avatar_color" id="avatarColorInput" class="avatar-color-native" value="<%= user.avatar_color %>" title="自定义颜色" aria-label="自定义头像颜色">
+            </div>
+          </div>
         </div>
       </div>
       <button class="btn btn-primary" type="submit">保存资料</button>
     </form>
+    <script>
+    (function(){
+      var inp = document.getElementById('avatarColorInput');
+      var wrap = document.getElementById('avatarSwatches');
+      var prev = document.getElementById('avatarPreview');
+      if (!inp || !wrap) return;
+      function sync(col) {
+        inp.value = col;
+        wrap.querySelectorAll('.avatar-swatch').forEach(function(b){ b.classList.toggle('active', b.dataset.swatchColor.toLowerCase() === String(col).toLowerCase()); });
+        if (prev && prev.tagName !== 'IMG') prev.style.background = col;
+      }
+      wrap.addEventListener('click', function(e){
+        var btn = e.target.closest('.avatar-swatch');
+        if (btn) sync(btn.dataset.swatchColor);
+      });
+      inp.addEventListener('input', function(){ sync(inp.value); });
+    })();
+    </script>
     <div class="divider"></div>
     <div class="row between">
       <div>
@@ -65,7 +91,7 @@
 
 <div class="card" id="ai" data-tab="ai">
   <div class="card-head">
-    <h2>🤖 AI 截图记账</h2>
+    <h2>AI 截图记账</h2>
     <span class="chip <%= aiReady ? 'income' : '' %>"><%= aiReady ? '已配置' : '未配置' %></span>
   </div>
 

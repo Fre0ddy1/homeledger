@@ -171,6 +171,7 @@ app.use((req, res, next) => {
   };
   res.locals.helpers = util;
   res.locals.charts = charts;
+  res.locals.categoryIconCatalog = require('./src/lib/category-icons');
   res.locals.TXN_TYPES = db.TXN_TYPES;
   res.locals.TXN_TYPE_MAP = db.TXN_TYPE_MAP;
   res.locals.PRIMARY_TXN_TYPES = db.PRIMARY_TXN_TYPES;

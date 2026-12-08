@@ -21,9 +21,10 @@ function fmtAmount(cents, decimals = 2) {
   return (neg ? '-' : '') + s;
 }
 
-/** 带币种符号 */
+/** 带币种符号（负号在货币符号前，如 -¥1,234.56） */
 function money(cents, code = 'CNY') {
-  return currencySymbol(code) + fmtAmount(cents);
+  const n = Number(cents || 0);
+  return (n < 0 ? '-' : '') + currencySymbol(code) + fmtAmount(Math.abs(n));
 }
 
 /** 带正负号（用于收入/支出展示） */

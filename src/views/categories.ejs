@@ -1,5 +1,5 @@
 <header class="category-heading">
-  <div><div class="eyebrow">YOUR CATEGORIES</div><h2>把收支整理得更清楚</h2><p>按自己的习惯分类。删除后仍保留历史账单，随时可以恢复。</p></div>
+  <div><h2>把收支整理得更清楚</h2><p>按自己的习惯分类。删除后仍保留历史账单，随时可以恢复。</p></div>
   <% if(ledger && canWrite(ledger.role) && !showDeleted){ %>
   <div class="category-heading-actions"><a class="btn" href="<%= sorting?categoryBack.replace('&sort=1',''):categoryBack+'&sort=1' %>"><%= sorting?'完成排序':'调整顺序' %></a>
   <details class="category-create-disclosure" data-name="新建分类"><summary class="btn btn-primary"><svg class="icon"><use href="#i-plus"></use></svg>新建分类</summary>

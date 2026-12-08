@@ -144,9 +144,16 @@
     <thead><tr><th>账户</th><th>类型</th><th class="num">当前余额</th><th class="num">初始余额</th><th class="num">占净资产</th></tr></thead>
     <tbody>
       <% var netAbs = overview.accounts.reduce(function(s,a){ return s + Math.abs(Number(a.balance_cents)); }, 0) || 1; %>
-      <% overview.accounts.forEach(function(a){ %>
+      <% overview.accounts.forEach(function(a){ var ab = helpers.accountBrand(a); %>
         <tr>
-          <td><a href="/accounts/<%= a.id %>"><%= a.icon %> <%= a.name %></a></td>
+          <td><a class="brand-row-item" href="/accounts/<%= a.id %>" style="color:inherit;text-decoration:none">
+            <% if (ab.logo) { %>
+              <span class="brand-badge-sm has-logo logo-<%= ab.logo.mode %>" style="background:<%= ab.logo.bg %>;color:<%= ab.logo.fg %>" aria-hidden="true"><%- ab.logo.innerHtml %></span>
+            <% } else { %>
+              <span class="brand-badge-sm" aria-hidden="true"><%= a.icon || ab.ch %></span>
+            <% } %>
+            <span><%= a.name %></span>
+          </a></td>
           <td class="muted small"><%= (ACCOUNT_TYPE_MAP[a.type] || {}).label || a.type %></td>
           <td class="num amount <%= Number(a.balance_cents) < 0 ? 'expense' : '' %>"><%= helpers.money(a.balance_cents, a.currency) %></td>
           <td class="num muted"><%= helpers.money(a.initial_cents, a.currency) %></td>

@@ -267,11 +267,14 @@ function calendarHeatmap({ month, days = [], today = '' } = {}) {
 
 /* --------------------------------- 进度条 --------------------------------- */
 
-function progressBar(used, total, { color = C.primary, height = 8, warn = false } = {}) {
+function progressBar(used, total, { color = C.primary, height = 8, warn = false, warnPct = 80, pacePct = null } = {}) {
   const p = total > 0 ? Math.min((used / total) * 100, 100) : 0;
-  const over = used > total;
-  const c = over || warn ? '#d83b42' : p > 80 ? '#fa8c16' : color;
-  return `<div class="progress" style="height:${height}px"><i style="width:${p.toFixed(1)}%;background:${c}"></i></div>`;
+  const over = total > 0 && used > total;
+  const c = over ? '#d83b42' : warn ? '#e67e22' : p >= warnPct ? '#fa8c16' : color;
+  const pace = pacePct !== null && Number.isFinite(Number(pacePct))
+    ? `<span class="progress-pace" style="left:${Math.max(2, Math.min(98, Number(pacePct))).toFixed(1)}%" title="当前时间进度 ${Math.round(Number(pacePct))}%"></span>`
+    : '';
+  return `<div class="progress" style="height:${height}px"><i style="width:${p.toFixed(1)}%;background:${c}"></i>${pace}</div>`;
 }
 
 module.exports = { barChart, lineChart, donutChart, donutLegend, rankBars, calendarHeatmap, progressBar };

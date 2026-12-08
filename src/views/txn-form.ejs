@@ -5,13 +5,13 @@
     { key:'expense', label:'支出', icon:'💸' },
     { key:'income',  label:'收入', icon:'💰' },
     { key:'transfer',label:'转账', icon:'🔄' },
-    { key:'repayment',label:'还款', icon:'💳' },
+    { key:'repayment',label:'还款', icon:'💳' }
+  ];
+  var moreTypes = [
     { key:'lend',    label:'借出', icon:'📤' },
     { key:'borrow',  label:'借入', icon:'📥' },
     { key:'repay_receive', label:'收回借款', icon:'↩️' },
-    { key:'repay_pay', label:'偿还借款', icon:'↪️' }
-  ];
-  var moreTypes = [
+    { key:'repay_pay', label:'偿还借款', icon:'↪️' },
     { key:'reimburse', label:'报销入账', icon:'🧾' },
     { key:'refund', label:'退款', icon:'↩️' },
     { key:'fee', label:'手续费', icon:'🏷️' },
@@ -57,12 +57,16 @@
             <% }); %>
           </div>
         </div>
-        <div class="row mb16" style="gap:6px;flex-wrap:wrap">
-          <span class="tiny muted">更多类型：</span>
-          <% moreTypes.forEach(function(x){ %>
-            <button type="button" class="chip <%= cur === x.key ? 'primary' : '' %>" data-type="<%= x.key %>"><%= x.label %></button>
-          <% }); %>
-        </div>
+        <details class="v4-disclosure txn-more-types" <%= isExtra ? 'open' : '' %>>
+          <summary>更多记账类型（借贷 / 报销 / 投资 / 调整）</summary>
+          <div class="v4-disclosure-body">
+            <div class="txn-more-chips">
+              <% moreTypes.forEach(function(x){ %>
+                <button type="button" class="chip <%= cur === x.key ? 'primary' : '' %>" data-type="<%= x.key %>"><%= x.label %></button>
+              <% }); %>
+            </div>
+          </div>
+        </details>
 
         <% } %>
 
@@ -167,9 +171,10 @@
           <label class="check"><input type="checkbox" name="no_rhythm" value="1" <%= t.no_rhythm ? 'checked' : '' %>> 一次性大额（不计入月末预测节奏）</label>
         </div>
 
-        <% if(!advance){ const ledgerCurrency=ledger?.currency||baseCurrency; const foreign=t.currency&&t.currency!==ledgerCurrency; %><details style="margin-top:4px" <%= foreign?'open':'' %>>
-          <summary class="small muted" style="cursor:pointer;margin-bottom:10px">多币种 / 汇率（可选）</summary>
-          <div class="row wrap" style="gap:12px">
+        <% if(!advance){ const ledgerCurrency=ledger?.currency||baseCurrency; const foreign=t.currency&&t.currency!==ledgerCurrency; %><details class="v4-disclosure mt8" <%= foreign?'open':'' %>>
+          <summary>多币种 / 汇率（可选）</summary>
+          <div class="v4-disclosure-body">
+          <div class="row wrap mt8" style="gap:12px">
             <div class="field" style="flex:1;min-width:120px">
               <label>币种</label>
               <select name="currency" id="f-currency">
@@ -188,15 +193,14 @@
             </div>
           </div>
           <% if(foreign&&t.amount_base_cents!=null){ %><p class="help">当前折合 <%= helpers.money(t.amount_base_cents,ledgerCurrency) %> · <%= ({settlement:'银行入账金额',manual:'手填汇率',frankfurter:'参考汇率',seed:'内置参考汇率'})[t.rate_source]||'历史折算，请与银行核对' %><%= t.rate_source==='frankfurter'&&t.rate_date?' · '+t.rate_date:'' %></p><% } %>
+          </div>
         </details><% } %>
       </div>
 
-      <% if(mode==='create'){ %><div class="card" data-for-type="expense,fee"><details <%= t.advance_amount?'open':'' %>><summary>部分代垫（帮别人付款）</summary><p class="help">上方金额填写实际付款总额，下面填写替对方垫付的部分。自用部分才计消费，回款冲减应收，不计收入。</p><input type="hidden" name="advance_operation_key" value="<%= t.advance_operation_key||'' %>"><div class="finance-fields"><div class="field"><label>替谁垫付</label><input type="text" name="advance_person" maxlength="60" value="<%= t.advance_person||'' %>" placeholder="例如：同事小王"></div><div class="field"><label>其中代垫金额</label><input type="text" inputmode="decimal" name="advance_amount" value="<%= t.advance_amount||'' %>" placeholder="0.00"></div></div><a class="btn btn-sm" href="/advances">查看代垫与回收</a></details></div><% } %>
-      <% if(!advance){ %><div class="card"><details <%= splitRows?.length?'open':'' %>><summary>分摊备注（不产生待收款）</summary>
-        <div class="card-head">
-          <h2>分摊备注</h2>
-          <span class="muted small">仅记录份额，不核销、不调整消费。需回收代买款请用部分代垫。</span>
-        </div>
+      <% if(mode==='create'){ %><div class="card" data-for-type="expense,fee"><details class="v4-disclosure" <%= t.advance_amount?'open':'' %>><summary>部分代垫（帮别人付款）</summary><div class="v4-disclosure-body"><p class="help mt8">上方金额填写实际付款总额，下面填写替对方垫付的部分。自用部分才计消费，回款冲减应收，不计收入。</p><input type="hidden" name="advance_operation_key" value="<%= t.advance_operation_key||'' %>"><div class="finance-fields"><div class="field"><label>替谁垫付</label><input type="text" name="advance_person" maxlength="60" value="<%= t.advance_person||'' %>" placeholder="例如：同事小王"></div><div class="field"><label>其中代垫金额</label><input type="text" inputmode="decimal" name="advance_amount" value="<%= t.advance_amount||'' %>" placeholder="0.00"></div></div><a class="btn btn-sm" href="/advances">查看代垫与回收</a></div></details></div><% } %>
+      <% if(!advance){ %><div class="card"><details class="v4-disclosure" <%= splitRows?.length?'open':'' %>><summary>分摊备注（不产生待收款）</summary>
+        <div class="v4-disclosure-body">
+        <p class="help mt8">仅记录份额，不核销、不调整消费。需回收代买款请用部分代垫。</p>
         <div id="split-rows">
           <% (splitRows || []).forEach(function(s){ %>
             <div class="row split-row mb8">
@@ -209,7 +213,7 @@
         <div class="row">
           <button type="button" class="btn btn-sm" id="add-split">＋ 添加分摊人</button>
           <button type="button" class="btn btn-sm btn-ghost" id="split-average">按人数均摊</button>
-        </div></details>
+        </div></div></details>
       </div><% } %>
     </div>
 
@@ -270,7 +274,7 @@
   </div>
 </form>
 <% if(advance){ %><form id="advance-recovery-form" method="post" action="/advances/<%= advance.item.id %>/collect"></form><% } %>
-<% if(!advance&&mode==='edit'&&['expense','fee'].includes(cur)&&!t.finance_payments?.length&&!t.credit_plan&&!t.reimbursed_at){ %><section class="card mt16"><details><summary>从这笔支出分离代垫</summary><p class="help">原记录保留追溯，以自用消费和代垫应收替换，不再次扣款。已有分摊、报销、分期或已确认账单的记录须先解除相关业务。</p><form class="finance-form mt16" method="post" action="/transactions/<%= t.id %>/advance"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="operation_key" value="<%= t.advance_operation_key||'' %>"><div class="finance-fields"><div class="field"><label>替谁垫付</label><input type="text" name="advance_person" maxlength="60" required></div><div class="field"><label>其中代垫金额</label><input type="text" name="advance_amount" inputmode="decimal" required></div></div><label class="check"><input type="checkbox" name="confirm_source" value="1" required>确认将原支出拆为消费与应收，保留原记录</label><button class="btn">确认分离代垫</button></form></details></section><% } %>
+<% if(!advance&&mode==='edit'&&['expense','fee'].includes(cur)&&!t.finance_payments?.length&&!t.credit_plan&&!t.reimbursed_at){ %><section class="card mt16"><details class="v4-disclosure"><summary>从这笔支出分离代垫</summary><div class="v4-disclosure-body"><p class="help mt8">原记录保留追溯，以自用消费和代垫应收替换，不再次扣款。已有分摊、报销、分期或已确认账单的记录须先解除相关业务。</p><form class="finance-form mt12" method="post" action="/transactions/<%= t.id %>/advance"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="operation_key" value="<%= t.advance_operation_key||'' %>"><div class="finance-fields"><div class="field"><label>替谁垫付</label><input type="text" name="advance_person" maxlength="60" required></div><div class="field"><label>其中代垫金额</label><input type="text" name="advance_amount" inputmode="decimal" required></div></div><label class="check"><input type="checkbox" name="confirm_source" value="1" required>确认将原支出拆为消费与应收，保留原记录</label><button class="btn">确认分离代垫</button></form></div></details></section><% } %>
 <% if(typeof embeddedEntry==='undefined'||!embeddedEntry){ %><%- include('partials/entry-actions',{entryFormId:'txn-form',entryLabel:mode==='edit'?'保存修改':'保存这一笔'}) %><% } %>
 
 <% if (mode === 'edit' && typeof images !== 'undefined' && images.length) { %>

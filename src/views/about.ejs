@@ -89,10 +89,11 @@
   </div>
 
   <div class="card">
-    <div class="card-head"><h2>⚙️ 运行环境</h2><span class="muted small">点击展开/收起</span></div>
-    <details>
-      <summary class="small muted" style="cursor:pointer">技术细节（Node / 数据目录 / 运行时长）</summary>
-      <table class="table small" style="margin-top:10px">
+    <div class="card-head"><h2>运行环境</h2><span class="muted small">Node / 数据目录 / 运行时长</span></div>
+    <details class="v4-disclosure">
+      <summary>技术细节（Node / 数据目录 / 运行时长）</summary>
+      <div class="v4-disclosure-body">
+      <table class="table small" style="margin-top:8px">
         <tbody>
           <tr><td class="muted">Node 版本</td><td><%= envInfo.node %></td></tr>
           <tr><td class="muted">运行平台</td><td><%= envInfo.platform %></td></tr>
@@ -101,6 +102,7 @@
           <tr><td class="muted">数据目录</td><td style="word-break:break-all"><code><%= envInfo.dataDir %></code></td></tr>
         </tbody>
       </table>
+      </div>
     </details>
     <div class="small muted" style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px">
       由 <b><%= app.author %></b> 维护 · <%= app.maintainerNote %><br>
