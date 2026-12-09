@@ -1,0 +1,3 @@
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+-keep class com.homeledger.android.core.network.** { *; }
+-keep class com.homeledger.android.core.db.** { *; }

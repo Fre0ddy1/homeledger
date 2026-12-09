@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">家账簿</string>
+    <string name="notification_listener_label">家账簿 · 支付通知自动记账</string>
+    <string name="accessibility_service_label">家账簿 · 支付页增强捕获（可选）</string>
+    <string name="accessibility_service_desc">可选增强能力：仅在微信/支付宝/银行未弹出系统通知时辅助读取支付结果页文字并自动生成账单草稿。默认关闭，绝不读取聊天或验证码。</string>
+</resources>

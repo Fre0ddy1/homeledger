@@ -179,6 +179,8 @@ curl -sS "$HOMELEDGER_URL/api/open/transactions/recent?limit=10" -H "Authorizati
 | `POST /api/open/subscriptions` / `:id` / `:id/charge` / `:id/skip` / `:id/toggle` / `:id/cancel` / `:id/delete` | 订阅扣费全生命周期 |
 | `POST /api/open/recurring` / `:id`（编辑规则并保留历史执行记录）/ `:id/run` / `:id/toggle` / `:id/delete` | 定期记账（`auto_post:true` 到期自动记账；执行须传`scheduled_date=next_run_at`，重试复用同一期日期） |
 | `POST /api/open/investments/holdings` / `:id` / `:id/trade` / `:id/quote` / `:id/delete`；`POST /api/open/investments/sync` | 投资持仓增改删、加仓/减仓交易、手工登记净值与立即同步行情；每日 00:15 后自动拉取净值并按 `(holding_id, quote_date)` 幂等生成 `type: "invest_pnl"` 日盈亏账单（更新投资账户余额与净资产，不计消费/预算与日常现金流） |
+| `POST /api/open/auth/login`（免令牌，用户名+密码换发 `hlm_` 移动端设备令牌）/ `POST /api/open/auth/logout`（吊销当前设备令牌）/ `GET /api/open/ledgers` | 移动端多账本设备登录与切换；仅 `token_scope="mobile"` 设备令牌可通过请求头 `X-Ledger-Id` 在本人有成员权限的账本间切换，传统单账本 API Key 严格忽略 `X-Ledger-Id` |
+| `GET /api/open/calendar`（`?month=YYYY-MM&date=YYYY-MM-DD`）/ `GET /api/open/annual`（`?year=YYYY`）/ `GET /api/open/meta/icons` | 记账日历月度汇总与每日明细、年度消费账单汇总、42 个银行 Logo 与分类 SVG 图标元数据；`POST /api/open/transactions` 另支持可选 `client_dedup_key` 幂等防重（弱网重试不重复入账，返回 `deduplicated:true`） |
 
 ### 站点设置（仅站点管理员令牌）
 

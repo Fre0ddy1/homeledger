@@ -328,7 +328,7 @@ function applyQuote(ledgerId, userId, holdingId, quote, { source = 'auto' } = {}
   const lid = Number(ledgerId);
   const quoteDate = time.normalizeDate(quote.quote_date, null);
   const price = roundPrice(quote.price);
-  if (price === null || (quote.valuation_mode !== 'mmf' && price <= 0)) {
+  if (price === null || price < 0) {
     throw new Error('净值 / 现价必须大于 0');
   }
 
@@ -336,6 +336,9 @@ function applyQuote(ledgerId, userId, holdingId, quote, { source = 'auto' } = {}
     const h = db.get('SELECT * FROM investment_holdings WHERE id = ? AND ledger_id = ? AND is_archived = 0', Number(holdingId), lid);
     if (!h) throw new Error('持仓不存在');
     const mode = quote.valuation_mode || h.valuation_mode || 'nav';
+    if (mode !== 'mmf' && price <= 0) {
+      throw new Error('净值 / 现价必须大于 0');
+    }
     const existing = db.get('SELECT * FROM investment_quotes WHERE holding_id = ? AND quote_date = ?', h.id, quoteDate);
     if (existing && source === 'auto') {
       db.run('UPDATE investment_holdings SET last_sync_at=?, last_sync_error=NULL WHERE id=?', db.nowStr(), h.id);

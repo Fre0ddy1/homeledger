@@ -238,6 +238,17 @@ function pickCategory(ledgerId, id) {
  */
 function createTransaction(ledgerId,userId,d,options={}){return tx(()=>createTransactionUnchecked(ledgerId,userId,d,options));}
 function createTransactionUnchecked(ledgerId, userId, d, options) {
+  const dedupKey = d.client_dedup_key ? String(d.client_dedup_key).trim().slice(0, 120) : null;
+  if (dedupKey) {
+    const existingDedup = get(
+      'SELECT id FROM transactions WHERE ledger_id = ? AND client_dedup_key = ? AND deleted_at IS NULL',
+      ledgerId, dedupKey
+    );
+    if (existingDedup) {
+      const existingId = Number(existingDedup.id);
+      return options.returnMeta ? { id: existingId, deduplicated: true } : existingId;
+    }
+  }
   const type = TXN_TYPE_MAP[d.type] ? d.type : 'expense';
   // 余额调整（adjust）与投资盈亏（invest_pnl）的金额为带符号差额（亏损/调减为负），其余类型取绝对值
   const isAdjust = type === 'adjust';
@@ -267,8 +278,8 @@ function createTransactionUnchecked(ledgerId, userId, d, options) {
     `INSERT INTO transactions
      (ledger_id, type, amount_cents, currency, rate, amount_base_cents, account_id, to_account_id, category_id,
       user_id, txn_date, txn_time, note, merchant, status, is_reimbursable, group_id, source, ai_json, owner_label, no_rhythm, created_at, updated_at,
-      rate_source, rate_date, account_amount_cents, to_account_amount_cents, refund_of_id)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      rate_source, rate_date, account_amount_cents, to_account_amount_cents, refund_of_id, client_dedup_key)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ledgerId, type, amount, currency, valuation.rate, valuation.amountBase, accountId, toAccountId,
     PRINCIPAL_TYPES.includes(type)?null:(d.category_snapshot?require('./categories').find(ledgerId,d.category_id)?.id||null:pickCategory(ledgerId, d.category_id)), userId, txnDate, txnTime,
     d.note ? String(d.note).slice(0, 300) : null,
@@ -281,7 +292,8 @@ function createTransactionUnchecked(ledgerId, userId, d, options) {
     cleanOwner(d.owner_label),
     d.no_rhythm ? 1 : 0,
     nowStr(), nowStr(), valuation.source, valuation.date, valuation.accountAmount, valuation.toAccountAmount,
-    d.refund_of_id ? Number(d.refund_of_id) : null
+    d.refund_of_id ? Number(d.refund_of_id) : null,
+    dedupKey
   );
   const id = info.lastInsertRowid;
   require('./borrowing').record(ledgerId,id,d.debt_id,true);
@@ -292,7 +304,7 @@ function createTransactionUnchecked(ledgerId, userId, d, options) {
   // A trusted finance operation may write several postings atomically and
   // validate the complete card charge once, after the final posting exists.
   if(!(options.channel==='finance'&&options.deferCardRefresh===true))require('./finance/cards').afterTransactions(ledgerId,[id]);
-  return id;
+  return options.returnMeta ? { id, deduplicated: false } : id;
 }
 
 function updateTransaction(id,ledgerId,userId,d){return tx(()=>updateTransactionUnchecked(id,ledgerId,userId,d));}

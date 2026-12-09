@@ -43,14 +43,39 @@ function compactMoney(cents, code = 'CNY') {
   return `${sign}${s}${n.toFixed(2)}`;
 }
 
-/** "12.5" / "¥12.50" / "1,234" → 分 */
+/** "12.5" / "¥12.50" / "1,234" → 分（十进制字符串精确解析，消除 IEEE-754 浮点舍入与 -0 偏差） */
 function parseAmountToCents(input) {
   if (input === null || input === undefined) return 0;
-  const cleaned = String(input).replace(/[^\d.\-]/g, '');
+  if (typeof input === 'number') {
+    if (!Number.isFinite(input)) return 0;
+    const cents = Math.round(Number(input.toPrecision(15)) * 100);
+    return cents === 0 ? 0 : cents;
+  }
+  const raw = String(input).trim();
+  if (!raw) return 0;
+  if (/^[+\-]?\d+(?:\.\d+)?[eE][+\-]?\d+$/.test(raw)) {
+    const v = Number(raw);
+    if (!Number.isFinite(v)) return 0;
+    const cents = Math.round(v * 100);
+    return cents === 0 ? 0 : cents;
+  }
+  const cleaned = raw.replace(/[^\d.\-]/g, '');
   if (!cleaned || cleaned === '-' || cleaned === '.') return 0;
-  const v = Number(cleaned);
-  if (!Number.isFinite(v)) return 0;
-  return Math.round(v * 100);
+  const m = /^(-?)(\d*)(?:\.(\d*))?$/.exec(cleaned);
+  if (!m) {
+    const v = Number(cleaned);
+    if (!Number.isFinite(v)) return 0;
+    const cents = Math.round(v * 100);
+    return cents === 0 ? 0 : cents;
+  }
+  const neg = m[1] === '-';
+  const intPart = m[2] || '0';
+  const fracRaw = m[3] || '';
+  const frac2 = (fracRaw + '00').slice(0, 2);
+  const thirdDigit = fracRaw.length >= 3 ? Number(fracRaw[2]) : 0;
+  const base = Number(intPart) * 100 + Number(frac2) + (thirdDigit >= 5 ? 1 : 0);
+  if (!Number.isSafeInteger(base) || base === 0) return 0;
+  return neg ? -base : base;
 }
 
 const pad = (n) => String(n).padStart(2, '0');

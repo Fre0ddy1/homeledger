@@ -867,6 +867,12 @@ function init() {
     PRIMARY KEY(ledger_id,source_id), UNIQUE(ledger_id,category_id))`);
   ensureColumn('categories', 'deleted_at', 'TEXT');
   ensureColumn('transactions', 'txn_time', 'TEXT');
+  ensureColumn('transactions', 'client_dedup_key', 'TEXT');
+  ensureColumn('api_tokens', 'token_scope', 'TEXT');
+  ensureColumn('api_tokens', 'device_info', 'TEXT');
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_client_dedup
+    ON transactions(ledger_id, client_dedup_key)
+    WHERE client_dedup_key IS NOT NULL AND deleted_at IS NULL`);
   seedSystemCategories();
   seedSettings();
   seedExchangeRates();

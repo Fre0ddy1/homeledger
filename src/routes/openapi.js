@@ -64,6 +64,75 @@ function recordAuthFail(ip) {
   authFailBuckets.set(ip, rec);
 }
 
+/* ------------------------ 移动端账号密码登录（免鉴权入口） ------------------------ */
+
+router.post('/auth/login', (req, res) => {
+  const ip = clientIp(req);
+  const body = req.body || {};
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '');
+  const deviceName = String(body.device_name || 'Android 客户端').trim().slice(0, 50) || 'Android 客户端';
+  const deviceInfo = String(body.device_info || '').trim().slice(0, 120) || null;
+  if (!username || !password) return res.status(400).json({ ok: false, error: '请输入用户名和密码' });
+
+  const remain = auth.tooManyAttempts(req, username);
+  if (remain > 0) {
+    res.set('Retry-After', String(remain));
+    return res.status(429).json({ ok: false, error: `登录失败次数过多，请 ${remain} 秒后再试` });
+  }
+  const user = get('SELECT * FROM users WHERE username = ?', username);
+  if (!user || !auth.verifyPassword(password, user.password_hash)) {
+    auth.recordFailure(req, username);
+    return res.status(401).json({ ok: false, error: '用户名或密码错误' });
+  }
+  if (user.status !== 'active') {
+    return res.status(403).json({ ok: false, error: '账号已被禁用，请联系管理员' });
+  }
+  auth.clearFailures(req, username);
+
+  const ledgers = all(
+    `SELECT l.id, l.name, l.icon, l.kind, l.currency, lm.role
+     FROM ledger_members lm JOIN ledgers l ON l.id = lm.ledger_id
+     WHERE lm.user_id = ? ORDER BY l.id`,
+    user.id
+  ).map((l) => ({
+    id: Number(l.id), name: l.name, icon: l.icon, kind: l.kind, currency: l.currency,
+    role: l.role, can_write: auth.canWrite(l.role), can_manage: auth.canManage(l.role),
+  }));
+  if (!ledgers.length) return res.status(403).json({ ok: false, error: '当前账号名下没有可用账本' });
+
+  const plain = 'hlm_' + crypto.randomBytes(28).toString('base64url');
+  const tail = plain.slice(-6);
+  const now = nowStr();
+  const info = run(
+    `INSERT INTO api_tokens (user_id, ledger_id, name, token_hash, token_tail, token_scope, device_info, last_used_at, created_at)
+     VALUES (?, NULL, ?, ?, ?, 'mobile', ?, ?, ?)`,
+    user.id, deviceName, hashToken(plain), tail, deviceInfo, now, now
+  );
+  run('UPDATE users SET last_login_at = ? WHERE id = ?', now, user.id);
+  auth.audit(req, 'api.mobile.login', {
+    userId: Number(user.id), ledgerId: ledgers[0].id,
+    detail: `移动端登录签发设备令牌（${deviceName}）`,
+  });
+
+  res.json({
+    ok: true,
+    token: plain,
+    token_id: Number(info.lastInsertRowid),
+    token_scope: 'mobile',
+    user: {
+      id: Number(user.id),
+      username: user.username,
+      display_name: user.display_name,
+      avatar_color: user.avatar_color,
+      theme: user.theme || 'light',
+      is_admin: !!user.is_admin,
+    },
+    ledgers,
+    default_ledger_id: ledgers[0].id,
+  });
+});
+
 function requireToken(req, res, next) {
   const ip = clientIp(req);
   const lockSec = checkAuthFailLock(ip);
@@ -94,19 +163,29 @@ function requireToken(req, res, next) {
     return res.status(401).json({ ok: false, error: '令牌所属用户已被禁用' });
   }
 
-  const ledgerId = Number(row.ledger_id) ||
-    Number(get('SELECT ledger_id FROM ledger_members WHERE user_id = ? ORDER BY ledger_id LIMIT 1', row.user_id)?.ledger_id) ||
-    0;
+  const isMobileToken = row.token_scope === 'mobile' && !row.ledger_id;
+  const reqLedgerHdr = req.headers['x-ledger-id'];
+  let ledgerId = Number(row.ledger_id) || 0;
+  if (isMobileToken && reqLedgerHdr !== undefined && String(reqLedgerHdr).trim() !== '') {
+    const parsed = Number(reqLedgerHdr);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+      return res.status(400).json({ ok: false, error: '请求头 X-Ledger-Id 格式无效' });
+    }
+    ledgerId = parsed;
+  } else if (!ledgerId) {
+    ledgerId = Number(get('SELECT ledger_id FROM ledger_members WHERE user_id = ? ORDER BY ledger_id LIMIT 1', row.user_id)?.ledger_id) || 0;
+  }
   if (!ledgerId) return res.status(403).json({ ok: false, error: '该令牌未绑定账本，且用户名下没有可用账本' });
 
-  // 令牌效力跟随成员关系：被移出账本后令牌立即失效（否则仍可读该账本流水与截图）
+  // 令牌效力跟随成员关系：被移出账本后令牌立即失效（多账本设备令牌切换时同样强制校验）
   const member = get('SELECT role FROM ledger_members WHERE user_id = ? AND ledger_id = ?', row.user_id, ledgerId);
-  if (!member) return res.status(403).json({ ok: false, error: '令牌所属用户已不是该账本成员，令牌已失效' });
+  if (!member) return res.status(403).json({ ok: false, error: '令牌所属用户无权访问该账本，或已被移出账本' });
 
   authFailBuckets.delete(ip);
   req.openAuth = {
     userId: Number(row.user_id), username: row.username, ledgerId,
     tokenId: Number(row.id), tokenName: row.name,
+    tokenScope: isMobileToken ? 'mobile' : 'ledger',
     role: member.role, isSiteAdmin: !!row.user_is_admin,
   };
   run('UPDATE api_tokens SET last_used_at = ? WHERE id = ?', nowStr(), row.id);
@@ -289,11 +368,12 @@ function readTxnBody(ledgerId, body, { createdAccounts = [], existingCategoryId 
     status: body.status === 'pending' ? 'pending' : 'cleared',
     is_reimbursable: body.is_reimbursable ? 1 : 0,
     splits,
-    source: 'api_open',
+    client_dedup_key: body.client_dedup_key ? String(body.client_dedup_key).trim().slice(0, 120) : null,
+    source: ['android_auto', 'android_manual', 'api_open'].includes(body.source) ? body.source : 'api_open',
   };
 }
 
-/* --------------------------------- 连通性 -------------------------------- */
+/* --------------------------------- 连通性与移动端元数据 -------------------------------- */
 
 router.get('/ping', (req, res) => {
   res.json({
@@ -302,11 +382,80 @@ router.get('/ping', (req, res) => {
     ledger_id: req.openAuth.ledgerId,
     user: req.openAuth.username,
     token: req.openAuth.tokenName,
+    token_scope: req.openAuth.tokenScope,
     role: req.openAuth.role,
     site_admin: req.openAuth.isSiteAdmin,
     today: todayStr(),
     server_time: require('../db').nowStr(),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+});
+
+router.post('/auth/logout', (req, res) => {
+  if (req.openAuth.tokenScope !== 'mobile') {
+    return bad(res, 403, '仅移动端设备令牌支持通过接口自行注销；静态 API 令牌请在网页端设置中吊销');
+  }
+  run('UPDATE api_tokens SET revoked_at = ? WHERE id = ?', nowStr(), req.openAuth.tokenId);
+  auth.audit(req, 'api.mobile.logout', {
+    ledgerId: req.openAuth.ledgerId, detail: `移动端主动注销设备令牌（${req.openAuth.tokenName}）`,
+  });
+  ok(res, { revoked: true });
+});
+
+router.get('/ledgers', (req, res) => {
+  const rows = req.openAuth.tokenScope === 'mobile'
+    ? all(
+      `SELECT l.id, l.name, l.icon, l.kind, l.currency, lm.role
+       FROM ledger_members lm JOIN ledgers l ON l.id = lm.ledger_id
+       WHERE lm.user_id = ? ORDER BY l.id`,
+      req.openAuth.userId
+    )
+    : all(
+      `SELECT l.id, l.name, l.icon, l.kind, l.currency, lm.role
+       FROM ledger_members lm JOIN ledgers l ON l.id = lm.ledger_id
+       WHERE lm.user_id = ? AND l.id = ?`,
+      req.openAuth.userId, req.openAuth.ledgerId
+    );
+  ok(res, {
+    current_ledger_id: req.openAuth.ledgerId,
+    token_scope: req.openAuth.tokenScope,
+    ledgers: rows.map((l) => ({
+      id: Number(l.id), name: l.name, icon: l.icon, kind: l.kind, currency: l.currency,
+      role: l.role, can_write: auth.canWrite(l.role), can_manage: auth.canManage(l.role),
+    })),
+  });
+});
+
+router.get('/calendar', (req, res) => {
+  const { ledgerId } = req.openAuth;
+  const month = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? String(req.query.month) : todayStr().slice(0, 7);
+  const start = `${month}-01`;
+  const end = u.monthEnd(month);
+  const selected = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) && String(req.query.date).startsWith(month)
+    ? String(req.query.date)
+    : (todayStr().startsWith(month) ? todayStr() : start);
+  const monthSummary = txn.summary(ledgerId, start, end);
+  const days = txn.dailyBreakdown(ledgerId, start, end);
+  const selectedRows = txn.listTransactions(ledgerId, { from: selected, to: selected, pageSize: 200 }).rows;
+  ok(res, { month, start, end, selected, summary: monthSummary, days, selected_rows: selectedRows });
+});
+
+router.get('/annual', (req, res) => {
+  const { ledgerId } = req.openAuth;
+  const year = /^\d{4}$/.test(String(req.query.year || '')) ? Number(req.query.year) : Number(todayStr().slice(0, 4));
+  const stats = require('../lib/annual').yearStats(ledgerId, year);
+  ok(res, { year, stats });
+});
+
+router.get('/meta/icons', (req, res) => {
+  const bankLogos = require('../lib/bank-logos');
+  const catIcons = require('../lib/category-icons');
+  ok(res, {
+    bank_logos: bankLogos.LOGOS.map((l) => ({
+      key: l.key, name: l.name, group: l.group, short: l.short, bg: l.bg, fg: l.fg, mode: l.mode,
+      url: l.file ? `/static/img/banks/${l.file}` : null,
+    })),
+    category_svg_icons: catIcons.choices.filter((c) => c.isSvg).map((c) => ({ key: c.icon, label: c.label })),
   });
 });
 
@@ -543,12 +692,20 @@ router.post('/transactions', requireWrite, (req, res) => {
   try {
     const createdAccounts = [];
     const d = readTxnBody(ledgerId, body, { createdAccounts });
-    const txnId = txn.createTransaction(ledgerId, userId, d);
-    auth.audit(req, 'api.txn.create', {
-      ledgerId, entity: 'transaction', entityId: txnId,
-      detail: `开放API·${req.openAuth.tokenName} 记 ${d.type} ¥${(Math.abs(d.amount_cents || 0) / 100).toFixed(2)}`,
+    const created = txn.createTransaction(ledgerId, userId, d, { returnMeta: true });
+    const txnId = Number(created.id);
+    if (!created.deduplicated) {
+      auth.audit(req, 'api.txn.create', {
+        ledgerId, entity: 'transaction', entityId: txnId,
+        detail: `开放API·${req.openAuth.tokenName} 记 ${d.type} ¥${(Math.abs(d.amount_cents || 0) / 100).toFixed(2)}`,
+      });
+    }
+    ok(res, {
+      id: txnId, deduplicated: !!created.deduplicated,
+      category_id: d.category_id, account_id: d.account_id,
+      accounts_created: createdAccounts,
+      transaction: txn.getTransaction(txnId, ledgerId),
     });
-    ok(res, { id: txnId, category_id: d.category_id, account_id: d.account_id, accounts_created: createdAccounts, transaction: txn.getTransaction(txnId,ledgerId) });
   } catch (e) {
     bad(res, 400, e.message);
   }
