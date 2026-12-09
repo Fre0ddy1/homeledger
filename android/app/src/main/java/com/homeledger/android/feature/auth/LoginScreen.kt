@@ -1,7 +1,9 @@
 package com.homeledger.android.feature.auth
 
 import android.os.Build
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,12 +12,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -27,7 +33,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -35,7 +45,10 @@ import androidx.compose.ui.unit.dp
 import com.homeledger.android.AppContainer
 import com.homeledger.android.core.network.LoginRequest
 import com.homeledger.android.core.ui.components.HomeCard
-import com.homeledger.android.core.ui.components.StatusPill
+import com.homeledger.android.core.ui.components.SegmentedControl
+import com.homeledger.android.core.ui.components.StatusBanner
+import com.homeledger.android.core.ui.theme.HeroEndLight
+import com.homeledger.android.core.ui.theme.HeroStartLight
 import kotlinx.coroutines.launch
 
 @Composable
@@ -65,26 +78,42 @@ fun LoginScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatusPill(
-                    text = "家账簿 HomeLedger · 原生安卓端",
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    text = "连接您的自托管家账簿",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "支持局域网直连与公网 HTTPS 自动切换，离线记账自动排队补传。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            // 品牌头部标识
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(17.dp))
+                        .background(Brush.linearGradient(listOf(HeroStartLight, HeroEndLight))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountBalanceWallet,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "家账簿 HomeLedger",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "自托管家庭财务 · 实时通知自动记账",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             HomeCard(title = "服务器地址（至少填一项）") {
@@ -92,8 +121,9 @@ fun LoginScreen(
                     value = lanUrl,
                     onValueChange = { lanUrl = it },
                     label = { Text("内网地址（家中 Wi-Fi 优先）") },
-                    placeholder = { Text("例如 http://192.168.1.10:5111") },
+                    placeholder = { Text("http://192.168.1.10:5111") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(10.dp))
@@ -101,26 +131,20 @@ fun LoginScreen(
                     value = wanUrl,
                     onValueChange = { wanUrl = it },
                     label = { Text("公网 HTTPS 地址（外出自动切换）") },
-                    placeholder = { Text("例如 https://ledger.example.com") },
+                    placeholder = { Text("https://ledger.example.com") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            HomeCard(title = "身份登录") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(
-                        selected = !useApiKey,
-                        onClick = { useApiKey = false; errorMsg = null },
-                        label = { Text("账号密码登录（推荐）") }
-                    )
-                    FilterChip(
-                        selected = useApiKey,
-                        onClick = { useApiKey = true; errorMsg = null },
-                        label = { Text("API Key") }
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
+            HomeCard(title = "身份认证") {
+                SegmentedControl(
+                    options = listOf(false to "账号密码登录", true to "开放 API Key"),
+                    selected = useApiKey,
+                    onSelect = { useApiKey = it; errorMsg = null }
+                )
+                Spacer(Modifier.height(14.dp))
 
                 if (!useApiKey) {
                     OutlinedTextField(
@@ -128,6 +152,7 @@ fun LoginScreen(
                         onValueChange = { username = it },
                         label = { Text("用户名") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(10.dp))
@@ -136,13 +161,14 @@ fun LoginScreen(
                         onValueChange = { password = it },
                         label = { Text("密码") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "登录后自动签发可吊销设备令牌（hlm_），支持自由切换所有有权限的账本。",
+                        text = "登录后签发独立设备令牌（hlm_），支持自由切换账本并可随时在网页端吊销。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -151,22 +177,19 @@ fun LoginScreen(
                         value = apiKey,
                         onValueChange = { apiKey = it },
                         label = { Text("开放 API Key（hl_ 开头）") },
-                        placeholder = { Text("在家账簿网页端「设置 → 开放 API」生成") },
+                        placeholder = { Text("网页端「设置 → 开放 API」生成") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
 
                 if (!errorMsg.isNullOrBlank()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = errorMsg!!,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Spacer(Modifier.height(12.dp))
+                    StatusBanner(text = errorMsg!!, isError = true)
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(18.dp))
                 Button(
                     onClick = {
                         if (lanUrl.isBlank() && wanUrl.isBlank()) {
@@ -239,18 +262,19 @@ fun LoginScreen(
                         }
                     },
                     enabled = !loading,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(52.dp)
                 ) {
                     if (loading) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                     } else {
-                        Text("连接并登录")
+                        Text("连接并登录", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

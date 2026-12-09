@@ -37,6 +37,9 @@ import com.homeledger.android.core.network.AdvanceDto
 import com.homeledger.android.core.network.DebtDto
 import com.homeledger.android.core.ui.components.EmptyPlaceholder
 import com.homeledger.android.core.ui.components.HomeCard
+import com.homeledger.android.core.ui.components.RoundedProgressBar
+import com.homeledger.android.core.ui.components.SegmentedControl
+import com.homeledger.android.core.ui.components.StatusBanner
 import com.homeledger.android.core.ui.components.StatusPill
 import com.homeledger.android.core.ui.components.formatMoney
 import com.homeledger.android.core.ui.theme.expenseColor
@@ -93,17 +96,14 @@ fun SocialScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!errorMsg.isNullOrBlank()) {
-                item {
-                    HomeCard {
-                        Text("往来数据加载失败：$errorMsg", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+                item { StatusBanner(text = "往来数据加载失败：$errorMsg", isError = true) }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = tab == "debts", onClick = { tab = "debts" }, label = { Text("借入 / 借出 (${debts.size})") })
-                    FilterChip(selected = tab == "advances", onClick = { tab = "advances" }, label = { Text("代付 / 报销 (${advances.size})") })
-                }
+                SegmentedControl(
+                    options = listOf("debts" to "借入 / 借出 (${debts.size})", "advances" to "代付 / 报销 (${advances.size})"),
+                    selected = tab,
+                    onSelect = { tab = it }
+                )
             }
 
             if (tab == "debts") {
@@ -158,7 +158,7 @@ fun SocialScreen(
                                 )
                             }
                             Spacer(Modifier.height(8.dp))
-                            LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().height(5.dp))
+                            RoundedProgressBar(progress = frac, color = incomeColor(), heightDp = 6)
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 "垫付 ${formatMoney(a.advanceCents)} · 已收回 ${formatMoney(a.receivedCents)}",

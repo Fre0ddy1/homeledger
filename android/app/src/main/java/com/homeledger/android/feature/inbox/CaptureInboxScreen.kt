@@ -9,18 +9,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -41,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -52,15 +55,18 @@ import com.homeledger.android.core.db.PendingCaptureEntity
 import com.homeledger.android.core.network.AccountDto
 import com.homeledger.android.core.network.CategoryDto
 import com.homeledger.android.core.ui.components.AccountSelectorField
+import com.homeledger.android.core.ui.components.BrandSquircle
 import com.homeledger.android.core.ui.components.CategorySelectorField
 import com.homeledger.android.core.ui.components.EmptyPlaceholder
 import com.homeledger.android.core.ui.components.HomeCard
+import com.homeledger.android.core.ui.components.SegmentedControl
+import com.homeledger.android.core.ui.components.StatusBanner
 import com.homeledger.android.core.ui.components.StatusPill
 import com.homeledger.android.core.ui.components.formatMoney
 import com.homeledger.android.core.ui.components.parseYuanToCents
-import com.homeledger.android.core.ui.theme.WarnAmber
 import com.homeledger.android.core.ui.theme.expenseColor
 import com.homeledger.android.core.ui.theme.incomeColor
+import com.homeledger.android.core.ui.theme.warnColor
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -74,7 +80,7 @@ fun CaptureInboxScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val allCaptures by container.db.pendingCaptureDao().observeAll().collectAsState(initial = emptyList())
-    var filterTab by remember { mutableStateOf("PENDING") } // PENDING / ALL
+    var filterTab by remember { mutableStateOf("PENDING") }
     var showSimulator by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<PendingCaptureEntity?>(null) }
     var accounts by remember { mutableStateOf<List<AccountDto>>(emptyList()) }
@@ -109,6 +115,7 @@ fun CaptureInboxScreen(
 
     LaunchedEffect(Unit) { loadLedgerMeta() }
 
+    val pendingCount = allCaptures.count { it.status == "PENDING" || it.status == "QUEUED_SYNC" }
     val shownList = if (filterTab == "PENDING") {
         allCaptures.filter { it.status == "PENDING" || it.status == "QUEUED_SYNC" }
     } else {
@@ -120,7 +127,7 @@ fun CaptureInboxScreen(
             title = { Text("自动记账收件箱", fontWeight = FontWeight.Bold) },
             actions = {
                 TextButton(onClick = { showSimulator = !showSimulator }) {
-                    Text(if (showSimulator) "收起模拟台" else "模拟解析")
+                    Text(if (showSimulator) "收起模拟台" else "模拟解析", fontWeight = FontWeight.SemiBold)
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
@@ -139,9 +146,13 @@ fun CaptureInboxScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Button(onClick = { RomKeepAliveHelper.openNotificationListenerSettings(context) }) {
-                            Text("前往系统设置开启通知监听")
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = { RomKeepAliveHelper.openNotificationListenerSettings(context) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("前往系统设置开启通知监听", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -172,42 +183,30 @@ fun CaptureInboxScreen(
             }
 
             if (!feedback.isNullOrBlank()) {
-                item {
-                    HomeCard {
-                        Text(
-                            text = feedback!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (feedbackIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+                item { StatusBanner(text = feedback!!, isError = feedbackIsError) }
             }
 
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val pendingCount = allCaptures.count { it.status == "PENDING" || it.status == "QUEUED_SYNC" }
-                        FilterChip(
-                            selected = filterTab == "PENDING",
-                            onClick = { filterTab = "PENDING" },
-                            label = { Text("待处理 ($pendingCount)") }
-                        )
-                        FilterChip(
-                            selected = filterTab == "ALL",
-                            onClick = { filterTab = "ALL" },
-                            label = { Text("全部 (${allCaptures.size})") }
-                        )
-                    }
+                    SegmentedControl(
+                        options = listOf("PENDING" to "待处理 ($pendingCount)", "ALL" to "全部记录 (${allCaptures.size})"),
+                        selected = filterTab,
+                        onSelect = { filterTab = it },
+                        modifier = Modifier.weight(1f)
+                    )
                     if (allCaptures.any { it.status == "QUEUED_SYNC" }) {
-                        TextButton(onClick = {
-                            SyncQueueWorker.enqueue(context)
-                            feedbackIsError = false
-                            feedback = "已触发后台同步队列重试"
-                        }) { Text("重试同步") }
+                        OutlinedButton(
+                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                SyncQueueWorker.enqueue(context)
+                                feedbackIsError = false
+                                feedback = "已触发后台同步队列重试"
+                            }
+                        ) { Text("重试") }
                     }
                 }
             }
@@ -267,7 +266,7 @@ fun CaptureInboxScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(72.dp)) }
+            item { Spacer(Modifier.height(20.dp)) }
         }
     }
 
@@ -327,61 +326,97 @@ private fun CaptureRecordCard(
         else -> item.status
     }
     val isWarn = item.status == "PENDING" || item.status == "QUEUED_SYNC"
+    val warn = warnColor()
+
     HomeCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                StatusPill(text = item.sourceLabel)
-                StatusPill(
-                    text = statusLabel,
-                    containerColor = if (isWarn) WarnAmber.copy(alpha = 0.16f) else incomeColor().copy(alpha = 0.14f),
-                    contentColor = if (isWarn) WarnAmber else incomeColor()
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                BrandSquircle(label = item.accountHint.ifBlank { item.sourceLabel }, sizeDp = 40)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(item.merchant, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(3.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        StatusPill(text = item.sourceLabel)
+                        StatusPill(
+                            text = statusLabel,
+                            containerColor = if (isWarn) warn.copy(alpha = 0.14f) else incomeColor().copy(alpha = 0.14f),
+                            contentColor = if (isWarn) warn else incomeColor()
+                        )
+                    }
+                }
             }
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = (if (isIncome) "+" else "-") + formatMoney(item.amountCents, item.currency),
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = if (isIncome) incomeColor() else expenseColor()
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(item.merchant, fontWeight = FontWeight.SemiBold)
-        val accSummary = matchedAccountName?.let { "入账账户：$it" } ?: "账户提示：${item.accountHint}（未绑定账户）"
+
+        Spacer(Modifier.height(10.dp))
+        val accSummary = matchedAccountName?.let { "入账账户：$it" } ?: "账户提示：${item.accountHint}（待指定账户）"
         Text(
-            text = "${item.txnDate} ${item.txnTime.orEmpty()} · $accSummary · 分类：${item.categoryName ?: "未分类"}",
+            text = "${item.txnDate} ${item.txnTime.orEmpty().take(5)} · $accSummary · ${item.categoryName ?: "未分类"}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = item.reason,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary
         )
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = "原文：${item.rawTitle} ${item.rawText}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(item.reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = "${item.rawTitle} ${item.rawText}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
 
         if (item.status == "PENDING" || item.status == "QUEUED_SYNC") {
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onApprove, enabled = !busy, modifier = Modifier.weight(1f)) {
-                    Text(if (busy) "入账中…" else "确认入账")
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = onApprove,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1.2f)
+                ) {
+                    Text(if (busy) "入账中…" else "确认入账", fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(onClick = onEdit, enabled = !busy, modifier = Modifier.weight(1f)) {
+                OutlinedButton(
+                    onClick = onEdit,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text("编辑选账户")
                 }
-                OutlinedButton(onClick = onDismiss, enabled = !busy) { Text("忽略") }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("忽略") }
             }
         } else if (item.status == "AUTO_POSTED" || (item.status == "APPROVED" && item.remoteTxnId != null)) {
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton(onClick = onUndo, enabled = !busy) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onUndo,
+                enabled = !busy,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text(if (busy) "撤销中…" else "一键撤销此笔入账")
             }
         }
@@ -395,41 +430,38 @@ private fun NotificationSimulatorCard(onTest: (String, String, String) -> Unit) 
     var sampleText by remember { mutableStateOf("已支付人民币35.50元，收款方：瑞幸咖啡，使用微信零钱") }
 
     HomeCard(title = "支付通知模拟解析台") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = samplePkg == "com.tencent.mm",
-                onClick = {
-                    samplePkg = "com.tencent.mm"
-                    sampleTitle = "微信支付"
-                    sampleText = "已支付人民币35.50元，收款方：瑞幸咖啡，使用微信零钱"
-                },
-                label = { Text("微信支付") }
-            )
-            FilterChip(
-                selected = samplePkg == "com.eg.android.AlipayGphone",
-                onClick = {
-                    samplePkg = "com.eg.android.AlipayGphone"
-                    sampleTitle = "支付宝"
-                    sampleText = "你使用花呗向麦当劳付款 42.80 元"
-                },
-                label = { Text("支付宝花呗") }
-            )
-            FilterChip(
-                selected = samplePkg == "com.android.mms",
-                onClick = {
-                    samplePkg = "com.android.mms"
-                    sampleTitle = "95555"
-                    sampleText = "【招商银行】您尾号8812的信用卡消费人民币35.50元，可用余额9964.50元"
-                },
-                label = { Text("招行短信") }
-            )
-        }
-        Spacer(Modifier.height(8.dp))
+        SegmentedControl(
+            options = listOf(
+                "com.tencent.mm" to "微信支付",
+                "com.eg.android.AlipayGphone" to "支付宝花呗",
+                "com.android.mms" to "招行短信"
+            ),
+            selected = samplePkg,
+            onSelect = { pkg ->
+                samplePkg = pkg
+                when (pkg) {
+                    "com.tencent.mm" -> {
+                        sampleTitle = "微信支付"
+                        sampleText = "已支付人民币35.50元，收款方：瑞幸咖啡，使用微信零钱"
+                    }
+                    "com.eg.android.AlipayGphone" -> {
+                        sampleTitle = "支付宝"
+                        sampleText = "你使用花呗向麦当劳付款 42.80 元"
+                    }
+                    else -> {
+                        sampleTitle = "95555"
+                        sampleText = "【招商银行】您尾号8812的信用卡消费人民币35.50元，可用余额9964.50元"
+                    }
+                }
+            }
+        )
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = sampleTitle,
             onValueChange = { sampleTitle = it },
             label = { Text("通知标题") },
             singleLine = true,
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))
@@ -438,14 +470,16 @@ private fun NotificationSimulatorCard(onTest: (String, String, String) -> Unit) 
             onValueChange = { sampleText = it },
             label = { Text("通知正文") },
             minLines = 2,
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Button(
             onClick = { onTest(samplePkg, sampleTitle, sampleText) },
-            modifier = Modifier.fillMaxWidth()
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(46.dp)
         ) {
-            Text("运行四关管线（过滤→解析→60秒去重→分流）")
+            Text("运行四关管线（过滤→解析→去重→分流）", fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -507,7 +541,8 @@ private fun EditCaptureSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -519,16 +554,16 @@ private fun EditCaptureSheet(
         ) {
             Text("校对并实时入账", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                text = "识别提示：${item.sourceLabel} · ${item.accountHint}",
+                text = "通知来源：${item.sourceLabel} · 账户提示：${item.accountHint}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("expense" to "支出", "income" to "收入", "transfer" to "转账/还款", "refund" to "退款").forEach { (k, lbl) ->
-                    FilterChip(selected = txnType == k, onClick = { txnType = k; localErr = null }, label = { Text(lbl) })
-                }
-            }
+            SegmentedControl(
+                options = listOf("expense" to "支出", "income" to "收入", "transfer" to "转账", "refund" to "退款"),
+                selected = txnType,
+                onSelect = { txnType = it; localErr = null }
+            )
 
             OutlinedTextField(
                 value = amountStr,
@@ -536,6 +571,7 @@ private fun EditCaptureSheet(
                 label = { Text("金额（元）") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -571,6 +607,7 @@ private fun EditCaptureSheet(
                 onValueChange = { merchant = it },
                 label = { Text("商家 / 摘要") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -579,17 +616,23 @@ private fun EditCaptureSheet(
                 onValueChange = { note = it },
                 label = { Text("备注") },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
             if (!localErr.isNullOrBlank()) {
-                Text(localErr!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                StatusBanner(text = localErr!!, isError = true)
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("取消") }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("取消") }
                 Button(
-                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1.4f).height(48.dp),
                     onClick = {
                         val cents = parseYuanToCents(amountStr)
                         if (cents <= 0L) {
@@ -614,7 +657,7 @@ private fun EditCaptureSheet(
                             note
                         )
                     }
-                ) { Text("确认并实时入账") }
+                ) { Text("确认并实时入账", fontWeight = FontWeight.SemiBold) }
             }
         }
     }

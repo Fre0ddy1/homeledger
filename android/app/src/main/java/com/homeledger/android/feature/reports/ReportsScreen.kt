@@ -1,7 +1,9 @@
 package com.homeledger.android.feature.reports
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,14 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -30,10 +34,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.homeledger.android.AppContainer
@@ -42,6 +50,9 @@ import com.homeledger.android.core.network.ReportCategoryDto
 import com.homeledger.android.core.network.TrendPointDto
 import com.homeledger.android.core.ui.components.EmptyPlaceholder
 import com.homeledger.android.core.ui.components.HomeCard
+import com.homeledger.android.core.ui.components.RoundedProgressBar
+import com.homeledger.android.core.ui.components.SegmentedControl
+import com.homeledger.android.core.ui.components.StatusBanner
 import com.homeledger.android.core.ui.components.formatMoney
 import com.homeledger.android.core.ui.theme.expenseColor
 import com.homeledger.android.core.ui.theme.incomeColor
@@ -54,11 +65,12 @@ import java.time.YearMonth
 @Composable
 fun ReportsScreen(
     container: AppContainer,
-    refreshTick: Int = 0
+    refreshTick: Int = 0,
+    onBack: (() -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     val config by container.prefs.configFlow.collectAsState(initial = null)
-    var basis by remember { mutableStateOf("consumption") } // consumption / cashflow
+    var basis by remember { mutableStateOf("consumption") }
     var kind by remember { mutableStateOf("expense") }
     var trend by remember { mutableStateOf<List<TrendPointDto>>(emptyList()) }
     var categories by remember { mutableStateOf<List<ReportCategoryDto>>(emptyList()) }
@@ -90,10 +102,16 @@ fun ReportsScreen(
 
     val expColor = expenseColor()
     val incColor = incomeColor()
+    val gridColor = MaterialTheme.colorScheme.outline
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("统计报表", fontWeight = FontWeight.Bold) },
+            navigationIcon = {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "返回") }
+                }
+            },
             actions = {
                 IconButton(onClick = { load() }) { Icon(Icons.Rounded.Refresh, contentDescription = "刷新") }
             },
@@ -106,30 +124,28 @@ fun ReportsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (!errorMsg.isNullOrBlank()) {
-                item {
-                    HomeCard {
-                        Text("报表加载失败：$errorMsg", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+                item { StatusBanner(text = "报表加载失败：$errorMsg", isError = true) }
             }
+
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = basis == "consumption",
-                        onClick = { basis = "consumption" },
-                        label = { Text("消费口径") }
-                    )
-                    FilterChip(
-                        selected = basis == "cashflow",
-                        onClick = { basis = "cashflow" },
-                        label = { Text("现金流口径") }
-                    )
-                }
+                SegmentedControl(
+                    options = listOf("consumption" to "消费口径", "cashflow" to "现金流口径"),
+                    selected = basis,
+                    onSelect = { basis = it }
+                )
             }
 
             if (basis == "consumption") {
                 item {
-                    HomeCard(title = "近 6 个月收支趋势") {
+                    HomeCard(
+                        title = "近 6 个月收支趋势",
+                        trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                LegendDot("收入", incColor)
+                                LegendDot("支出", expColor)
+                            }
+                        }
+                    ) {
                         if (trend.isEmpty()) {
                             EmptyPlaceholder("暂无趋势数据", "记入交易后将在此展示收支柱状图")
                         } else {
@@ -137,32 +153,49 @@ fun ReportsScreen(
                             Canvas(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(160.dp)
+                                    .height(175.dp)
                                     .padding(vertical = 8.dp)
                             ) {
+                                // 水平参考虚线
+                                val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
+                                listOf(0.25f, 0.5f, 0.75f, 1f).forEach { frac ->
+                                    val y = size.height * frac
+                                    drawLine(
+                                        color = gridColor,
+                                        start = Offset(0f, y),
+                                        end = Offset(size.width, y),
+                                        strokeWidth = 1.5f,
+                                        pathEffect = if (frac < 1f) dash else null
+                                    )
+                                }
+
                                 val slotW = size.width / trend.size
-                                val barW = (slotW * 0.28f).coerceAtMost(28f)
+                                val barW = (slotW * 0.27f).coerceAtMost(26f)
                                 trend.forEachIndexed { idx, pt ->
                                     val cx = idx * slotW + slotW / 2f
-                                    val incH = (pt.income.toFloat() / maxVal) * size.height
-                                    val expH = (pt.expense.toFloat() / maxVal) * size.height
-                                    drawRoundRect(
-                                        color = incColor,
-                                        topLeft = Offset(cx - barW - 3f, size.height - incH),
-                                        size = Size(barW, incH),
-                                        cornerRadius = CornerRadius(6f, 6f)
-                                    )
-                                    drawRoundRect(
-                                        color = expColor,
-                                        topLeft = Offset(cx + 3f, size.height - expH),
-                                        size = Size(barW, expH),
-                                        cornerRadius = CornerRadius(6f, 6f)
-                                    )
+                                    val incH = ((pt.income.toFloat() / maxVal) * (size.height - 6f)).coerceAtLeast(if (pt.income > 0L) 6f else 0f)
+                                    val expH = ((pt.expense.toFloat() / maxVal) * (size.height - 6f)).coerceAtLeast(if (pt.expense > 0L) 6f else 0f)
+                                    if (incH > 0f) {
+                                        drawRoundRect(
+                                            color = incColor,
+                                            topLeft = Offset(cx - barW - 3f, size.height - incH),
+                                            size = Size(barW, incH),
+                                            cornerRadius = CornerRadius(8f, 8f)
+                                        )
+                                    }
+                                    if (expH > 0f) {
+                                        drawRoundRect(
+                                            color = expColor,
+                                            topLeft = Offset(cx + 3f, size.height - expH),
+                                            size = Size(barW, expH),
+                                            cornerRadius = CornerRadius(8f, 8f)
+                                        )
+                                    }
                                 }
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceAround
                             ) {
                                 trend.forEach {
                                     Text(
@@ -177,37 +210,35 @@ fun ReportsScreen(
                 }
 
                 item {
-                    HomeCard(
-                        title = "本月分类构成",
-                        trailing = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = kind == "expense", onClick = { kind = "expense" }, label = { Text("支出") })
-                                FilterChip(selected = kind == "income", onClick = { kind = "income" }, label = { Text("收入") })
-                            }
-                        }
-                    ) {
+                    HomeCard(title = "本月分类构成") {
+                        SegmentedControl(
+                            options = listOf("expense" to "支出构成", "income" to "收入构成"),
+                            selected = kind,
+                            onSelect = { kind = it }
+                        )
+                        Spacer(Modifier.height(14.dp))
                         val totalSum = categories.sumOf { it.total }.coerceAtLeast(1L)
                         if (categories.isEmpty()) {
                             EmptyPlaceholder("本月暂无分类汇总", "记账后将自动按分类统计占比")
                         } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 categories.forEach { cat ->
                                     val frac = (cat.total.toFloat() / totalSum).coerceIn(0f, 1f)
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("${cat.icon} ${cat.name} (${cat.effectiveCount}笔)", fontWeight = FontWeight.Medium)
+                                            Text("${cat.icon} ${cat.name} (${cat.effectiveCount}笔)", fontWeight = FontWeight.SemiBold)
                                             Text(
                                                 "${formatMoney(cat.total)} · ${(frac * 100).toInt()}%",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
-                                        LinearProgressIndicator(
-                                            progress = { frac },
-                                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                                        RoundedProgressBar(
+                                            progress = frac,
                                             color = if (kind == "income") incColor else expColor
                                         )
                                     }
@@ -223,32 +254,44 @@ fun ReportsScreen(
                         if (cf == null) {
                             EmptyPlaceholder("暂无现金流数据", "请检查网络连接后重试")
                         } else {
-                            Text(
-                                text = "流出 ${formatMoney(cf.effectiveOutflow)} · 流入 ${formatMoney(cf.effectiveInflow)} · 净流 ${formatMoney(cf.net)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Text("资金流出分项", fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text("流出", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(formatMoney(cf.effectiveOutflow), fontWeight = FontWeight.Bold, color = expColor)
+                                }
+                                Column {
+                                    Text("流入", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(formatMoney(cf.effectiveInflow), fontWeight = FontWeight.Bold, color = incColor)
+                                }
+                                Column {
+                                    Text("净流", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(formatMoney(cf.net), fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+                            Text("资金流出分项", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(6.dp))
                             cf.outflowGroups.forEach { g ->
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("${g.name} (${g.count}笔)")
+                                    Text("${g.name} (${g.count}笔)", style = MaterialTheme.typography.bodyMedium)
                                     Text(formatMoney(g.total), color = expColor, fontWeight = FontWeight.SemiBold)
                                 }
                             }
-                            Spacer(Modifier.height(10.dp))
-                            Text("资金流入分项", fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(12.dp))
+                            Text("资金流入分项", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(6.dp))
                             cf.inflowGroups.forEach { g ->
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("${g.name} (${g.count}笔)")
+                                    Text("${g.name} (${g.count}笔)", style = MaterialTheme.typography.bodyMedium)
                                     Text(formatMoney(g.total), color = incColor, fontWeight = FontWeight.SemiBold)
                                 }
                             }
@@ -257,7 +300,15 @@ fun ReportsScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(72.dp)) }
+            item { Spacer(Modifier.height(24.dp)) }
         }
+    }
+}
+
+@Composable
+private fun LegendDot(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

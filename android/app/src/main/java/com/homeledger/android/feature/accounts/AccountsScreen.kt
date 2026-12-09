@@ -23,9 +23,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -50,6 +50,10 @@ import com.homeledger.android.core.network.AccountsResponse
 import com.homeledger.android.core.network.CreateAccountRequest
 import com.homeledger.android.core.ui.components.BrandSquircle
 import com.homeledger.android.core.ui.components.HomeCard
+import com.homeledger.android.core.ui.components.InsetGroupCard
+import com.homeledger.android.core.ui.components.RoundedProgressBar
+import com.homeledger.android.core.ui.components.SectionHeader
+import com.homeledger.android.core.ui.components.StatusBanner
 import com.homeledger.android.core.ui.components.StatusPill
 import com.homeledger.android.core.ui.components.formatMoney
 import com.homeledger.android.core.ui.theme.expenseColor
@@ -125,43 +129,56 @@ fun AccountsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!notice.isNullOrBlank()) {
-                item {
-                    HomeCard {
-                        Text(
-                            text = notice!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (noticeIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+                item { StatusBanner(text = notice!!, isError = noticeIsError) }
             }
             item {
                 HomeCard(title = "资产与负债汇总") {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column {
                             Text("总资产", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(formatMoney(overview?.assets ?: 0L), fontWeight = FontWeight.Bold, color = incomeColor())
+                            Spacer(Modifier.height(3.dp))
+                            Text(formatMoney(overview?.assets ?: 0L), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = incomeColor())
                         }
                         Column {
                             Text("总负债", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(formatMoney(overview?.liabilities ?: 0L), fontWeight = FontWeight.Bold, color = expenseColor())
+                            Spacer(Modifier.height(3.dp))
+                            Text(formatMoney(overview?.liabilities ?: 0L), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = expenseColor())
                         }
                         Column {
                             Text("净资产", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(formatMoney(overview?.net ?: 0L), fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(3.dp))
+                            Text(formatMoney(overview?.net ?: 0L), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
 
             if (assets.isNotEmpty()) {
-                item { Text("资产账户 (${assets.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
-                items(assets, key = { it.id }) { acc -> AccountCard(acc) }
+                item { SectionHeader("资产账户 (${assets.size})") }
+                item {
+                    InsetGroupCard {
+                        assets.forEachIndexed { idx, acc ->
+                            AccountRowItem(acc)
+                            if (idx < assets.lastIndex) {
+                                HorizontalDivider(modifier = Modifier.padding(start = 66.dp), thickness = 0.6.dp, color = MaterialTheme.colorScheme.outline)
+                            }
+                        }
+                    }
+                }
             }
 
             if (liabilities.isNotEmpty()) {
-                item { Text("信用与负债账户 (${liabilities.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
-                items(liabilities, key = { it.id }) { acc -> AccountCard(acc) }
+                item { SectionHeader("信用与负债账户 (${liabilities.size})") }
+                item {
+                    InsetGroupCard {
+                        liabilities.forEachIndexed { idx, acc ->
+                            AccountRowItem(acc)
+                            if (idx < liabilities.lastIndex) {
+                                HorizontalDivider(modifier = Modifier.padding(start = 66.dp), thickness = 0.6.dp, color = MaterialTheme.colorScheme.outline)
+                            }
+                        }
+                    }
+                }
             }
 
             item { Spacer(Modifier.height(48.dp)) }
@@ -197,17 +214,17 @@ fun AccountsScreen(
 }
 
 @Composable
-private fun AccountCard(acc: AccountDto) {
+private fun AccountRowItem(acc: AccountDto) {
     val isLiability = acc.isLiabilityType
     val creditLimit = acc.creditLimit ?: 0L
-    HomeCard {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                BrandSquircle(label = acc.name)
+                BrandSquircle(label = acc.name, logoKey = acc.logoKey, sizeDp = 38)
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(acc.name, fontWeight = FontWeight.SemiBold)
@@ -220,6 +237,7 @@ private fun AccountCard(acc: AccountDto) {
             }
             Text(
                 text = formatMoney(acc.balanceCents, acc.currency),
+                style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Bold,
                 color = if (acc.balanceCents < 0L) expenseColor() else MaterialTheme.colorScheme.onSurface
             )
@@ -228,7 +246,7 @@ private fun AccountCard(acc: AccountDto) {
             val used = acc.usedCents ?: if (acc.balanceCents < 0L) abs(acc.balanceCents) else 0L
             val ratio = (used.toFloat() / creditLimit).coerceIn(0f, 1f)
             Spacer(Modifier.height(10.dp))
-            LinearProgressIndicator(progress = { ratio }, modifier = Modifier.fillMaxWidth().height(5.dp))
+            RoundedProgressBar(progress = ratio, color = if (ratio >= 0.8f) expenseColor() else MaterialTheme.colorScheme.primary, heightDp = 6)
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "已用 ${formatMoney(used, acc.currency)} / 额度 ${formatMoney(creditLimit, acc.currency)}",

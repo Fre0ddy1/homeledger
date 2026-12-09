@@ -38,6 +38,9 @@ import com.homeledger.android.core.network.GoalDto
 import com.homeledger.android.core.network.SubscriptionDto
 import com.homeledger.android.core.ui.components.EmptyPlaceholder
 import com.homeledger.android.core.ui.components.HomeCard
+import com.homeledger.android.core.ui.components.RoundedProgressBar
+import com.homeledger.android.core.ui.components.SegmentedControl
+import com.homeledger.android.core.ui.components.StatusBanner
 import com.homeledger.android.core.ui.components.StatusPill
 import com.homeledger.android.core.ui.components.formatMoney
 import com.homeledger.android.core.ui.theme.WarnAmber
@@ -101,18 +104,18 @@ fun PlanningScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!errorMsg.isNullOrBlank()) {
-                item {
-                    HomeCard {
-                        Text("计划数据加载失败：$errorMsg", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+                item { StatusBanner(text = "计划数据加载失败：$errorMsg", isError = true) }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = tab == "budgets", onClick = { tab = "budgets" }, label = { Text("预算 (${budgets.size})") })
-                    FilterChip(selected = tab == "goals", onClick = { tab = "goals" }, label = { Text("储蓄目标 (${goals.size})") })
-                    FilterChip(selected = tab == "subs", onClick = { tab = "subs" }, label = { Text("周期订阅 (${subs.size})") })
-                }
+                SegmentedControl(
+                    options = listOf(
+                        "budgets" to "预算 (${budgets.size})",
+                        "goals" to "目标 (${goals.size})",
+                        "subs" to "订阅 (${subs.size})"
+                    ),
+                    selected = tab,
+                    onSelect = { tab = it }
+                )
             }
 
             when (tab) {
@@ -132,11 +135,7 @@ fun PlanningScreen(
                                     StatusPill(text = "${b.ratio.toInt()}%")
                                 }
                                 Spacer(Modifier.height(8.dp))
-                                LinearProgressIndicator(
-                                    progress = { b.progressFraction },
-                                    modifier = Modifier.fillMaxWidth().height(6.dp),
-                                    color = color
-                                )
+                                RoundedProgressBar(progress = b.progressFraction, color = color)
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     "已用 ${formatMoney(b.used)} / 限额 ${formatMoney(b.amountCents)} · 剩余 ${formatMoney(b.remain)}",
@@ -159,11 +158,7 @@ fun PlanningScreen(
                                     Text("${(ratio * 100).toInt()}%", fontWeight = FontWeight.Bold, color = incomeColor())
                                 }
                                 Spacer(Modifier.height(8.dp))
-                                LinearProgressIndicator(
-                                    progress = { ratio },
-                                    modifier = Modifier.fillMaxWidth().height(6.dp),
-                                    color = incomeColor()
-                                )
+                                RoundedProgressBar(progress = ratio, color = incomeColor())
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     "已存 ${formatMoney(g.savedCents)} / 目标 ${formatMoney(g.targetCents)}" + (g.targetDate?.let { " · 截止 $it" } ?: ""),

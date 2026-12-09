@@ -33,8 +33,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.homeledger.android.AppContainer
 import com.homeledger.android.core.network.FinanceOverviewResponse
+import com.homeledger.android.core.ui.components.BrandSquircle
 import com.homeledger.android.core.ui.components.EmptyPlaceholder
 import com.homeledger.android.core.ui.components.HomeCard
+import com.homeledger.android.core.ui.components.RoundedProgressBar
+import com.homeledger.android.core.ui.components.StatusBanner
 import com.homeledger.android.core.ui.components.formatMoney
 import com.homeledger.android.core.ui.theme.expenseColor
 import kotlinx.coroutines.launch
@@ -79,11 +82,7 @@ fun FinanceScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!errorMsg.isNullOrBlank()) {
-                item {
-                    HomeCard {
-                        Text("信贷数据加载失败：$errorMsg", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+                item { StatusBanner(text = "信贷数据加载失败：$errorMsg", isError = true) }
             }
             val cards = data?.cards.orEmpty()
             val loans = data?.loans.orEmpty()
@@ -109,9 +108,10 @@ fun FinanceScreen(
                         val limit = card.creditLimit ?: 0L
                         if (limit > 0L) {
                             Spacer(Modifier.height(8.dp))
-                            LinearProgressIndicator(
-                                progress = { (debt.toFloat() / limit).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(5.dp)
+                            RoundedProgressBar(
+                                progress = (debt.toFloat() / limit).coerceIn(0f, 1f),
+                                color = expenseColor(),
+                                heightDp = 6
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(

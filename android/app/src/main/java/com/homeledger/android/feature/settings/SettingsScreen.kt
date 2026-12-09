@@ -53,6 +53,7 @@ import com.homeledger.android.core.prefs.CaptureMode
 import com.homeledger.android.core.prefs.ThemeMode
 import com.homeledger.android.core.ui.components.AccountSelectorField
 import com.homeledger.android.core.ui.components.HomeCard
+import com.homeledger.android.core.ui.components.SegmentedControl
 import com.homeledger.android.core.ui.components.StatusPill
 import com.homeledger.android.core.ui.theme.incomeColor
 import kotlinx.coroutines.launch
@@ -156,27 +157,16 @@ fun SettingsScreen(
             // 自动记账策略
             item {
                 HomeCard(title = "实时通知自动记账策略") {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = config.captureMode == CaptureMode.SMART,
-                            onClick = { scope.launch { container.prefs.setCaptureMode(CaptureMode.SMART) } },
-                            label = { Text("智能分流（推荐）") }
-                        )
-                        FilterChip(
-                            selected = config.captureMode == CaptureMode.ALWAYS_CONFIRM,
-                            onClick = { scope.launch { container.prefs.setCaptureMode(CaptureMode.ALWAYS_CONFIRM) } },
-                            label = { Text("全部确认后再入账") }
-                        )
-                        FilterChip(
-                            selected = config.captureMode == CaptureMode.AUTO_POST,
-                            onClick = { scope.launch { container.prefs.setCaptureMode(CaptureMode.AUTO_POST) } },
-                            label = { Text("全自动直接入账") }
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
+                    SegmentedControl(
+                        options = listOf(
+                            CaptureMode.SMART to "智能分流",
+                            CaptureMode.ALWAYS_CONFIRM to "全部确认",
+                            CaptureMode.AUTO_POST to "全自动"
+                        ),
+                        selected = config.captureMode,
+                        onSelect = { scope.launch { container.prefs.setCaptureMode(it) } }
+                    )
+                    Spacer(Modifier.height(12.dp))
 
                     AccountSelectorField(
                         label = "自动记账默认兜底账户（未识别具体银行卡时使用）",
@@ -285,24 +275,16 @@ fun SettingsScreen(
             item {
                 val queued = syncItems.count { it.status == "QUEUED" || it.status == "FAILED" }
                 HomeCard(title = "外观主题与离线队列") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = config.themeMode == ThemeMode.SYSTEM,
-                            onClick = { scope.launch { container.prefs.setThemeMode(ThemeMode.SYSTEM) } },
-                            label = { Text("跟随系统") }
-                        )
-                        FilterChip(
-                            selected = config.themeMode == ThemeMode.LIGHT,
-                            onClick = { scope.launch { container.prefs.setThemeMode(ThemeMode.LIGHT) } },
-                            label = { Text("浅色") }
-                        )
-                        FilterChip(
-                            selected = config.themeMode == ThemeMode.DARK,
-                            onClick = { scope.launch { container.prefs.setThemeMode(ThemeMode.DARK) } },
-                            label = { Text("深色") }
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
+                    SegmentedControl(
+                        options = listOf(
+                            ThemeMode.SYSTEM to "跟随系统",
+                            ThemeMode.LIGHT to "浅色模式",
+                            ThemeMode.DARK to "深色模式"
+                        ),
+                        selected = config.themeMode,
+                        onSelect = { scope.launch { container.prefs.setThemeMode(it) } }
+                    )
+                    Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
