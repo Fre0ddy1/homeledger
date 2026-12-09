@@ -246,8 +246,8 @@ fun RoundedProgressBar(
 fun SectionHeader(
     title: String,
     actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAction: (() -> Unit)? = null
 ) {
     Row(
         modifier = modifier
