@@ -72,7 +72,7 @@ class PaymentTextParserTest {
         )
         assertNotNull(sms)
         assertEquals(12850L, sms!!.amountCents)
-        assertEquals("招商银行(8812)", sms.accountHint)
+        assertEquals("招商银行储蓄卡(8812)", sms.accountHint)
         assertEquals("滴滴出行", sms.merchant)
         assertEquals("交通", sms.categoryHint)
     }
@@ -139,6 +139,70 @@ class PaymentTextParserTest {
         assertNotNull(aliIncome)
         assertEquals("income", aliIncome!!.txnType)
         assertEquals(20000L, aliIncome.amountCents)
+
+        // 真实支付宝收款变体：「某某向你付款」「向你转账」「收钱码到账」
+        val aliPaidToYou = PaymentTextParser.parse(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "支付宝",
+            text = "张三向你付款 66.00 元",
+            timestampMs = fixedTs,
+            zoneId = shanghai
+        )
+        assertNotNull(aliPaidToYou)
+        assertEquals("income", aliPaidToYou!!.txnType)
+        assertEquals(6600L, aliPaidToYou.amountCents)
+
+        val aliTransferToYou = PaymentTextParser.parse(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "支付宝",
+            text = "李四向你转账 150.00 元，已存入余额",
+            timestampMs = fixedTs,
+            zoneId = shanghai
+        )
+        assertNotNull(aliTransferToYou)
+        assertEquals("income", aliTransferToYou!!.txnType)
+        assertEquals(15000L, aliTransferToYou.amountCents)
+    }
+
+    @Test
+    fun prioritizesBankCardOverAlipayGateway() {
+        val cmbViaAlipay = PaymentTextParser.parse(
+            packageName = "cmb.pb",
+            title = "招商银行动账通知",
+            text = "您账户8812的储蓄卡在支付宝-瑞幸咖啡快捷支付支出人民币35.50元，余额1200.00元",
+            timestampMs = fixedTs,
+            zoneId = shanghai
+        )
+        assertNotNull(cmbViaAlipay)
+        assertEquals("expense", cmbViaAlipay!!.txnType)
+        assertEquals(3550L, cmbViaAlipay.amountCents)
+        assertEquals("招商银行储蓄卡(8812)", cmbViaAlipay.accountHint)
+        assertTrue(cmbViaAlipay.isBankSource)
+        assertTrue(cmbViaAlipay.hasExplicitFundingSource)
+
+        // 支付宝自身通知若提到了招行卡，也优先识别为招行卡而非支付宝
+        val alipayMentioningCmb = PaymentTextParser.parse(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "支付宝",
+            text = "你使用招商银行信用卡(6699)向麦当劳付款 42.00 元",
+            timestampMs = fixedTs,
+            zoneId = shanghai
+        )
+        assertNotNull(alipayMentioningCmb)
+        assertEquals("招商银行信用卡(6699)", alipayMentioningCmb!!.accountHint)
+        assertTrue(alipayMentioningCmb.isBankSource)
+
+        // 支付宝通用消费通知未写明付款工具时，标记未指明付款卡（不盲目扣到支付宝余额）
+        val alipayGeneric = PaymentTextParser.parse(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "支付宝",
+            text = "你有一笔支出 35.50 元，点击查看详情",
+            timestampMs = fixedTs,
+            zoneId = shanghai
+        )
+        assertNotNull(alipayGeneric)
+        assertTrue(!alipayGeneric!!.hasExplicitFundingSource)
+        assertTrue(alipayGeneric.confidence < 0.85f)
     }
 
     @Test

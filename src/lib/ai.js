@@ -220,8 +220,25 @@ const ACCOUNT_KEYWORDS = [
   [/美团月付/i, '美团月付'],
   [/抖音月付/i, '抖音月付'],
   [/微信分付|分付/i, '微信分付'],
-  [/支付宝|余额宝|蚂蚁|alipay/i, '支付宝'],
-  [/微信|零钱通|财付通|wechat/i, '微信'],
+  // 真实扣款银行必须优先于支付通道（如「招商银行通过支付宝快捷支付」实际扣款账户是招商银行而非支付宝）
+  [/招商银行|招行|掌上生活/i, '招商银行'],
+  [/工商银行|工行/i, '工商银行'],
+  [/建设银行|建行/i, '建设银行'],
+  [/农业银行|农行/i, '农业银行'],
+  [/中国银行|中行/i, '中国银行'],
+  [/交通银行|交行/i, '交通银行'],
+  [/邮储银行|邮政储蓄|邮储/i, '邮储银行'],
+  [/中信银行|中信/i, '中信银行'],
+  [/光大银行|光大/i, '光大银行'],
+  [/浦发银行|浦发/i, '浦发银行'],
+  [/广发银行|广发/i, '广发银行'],
+  [/兴业银行|兴业/i, '兴业银行'],
+  [/平安银行|平安口袋/i, '平安银行'],
+  [/民生银行|民生/i, '民生银行'],
+  [/余额宝/i, '余额宝'],
+  [/零钱通/i, '零钱通'],
+  [/支付宝|蚂蚁|alipay/i, '支付宝'],
+  [/微信|财付通|wechat/i, '微信'],
   [/京东/i, '京东'],
   [/云闪付|银联/i, '银行卡'],
   [/银行卡|储蓄卡|借记卡|提现到卡|转到卡/i, '银行卡'],
@@ -297,9 +314,10 @@ function parseTextByRules(text, { today = todayStr() } = {}) {
     const amount = extractAmount(amountText);
     if (!amount) continue;
     const cls = classifyByKeywords(line);
-    const kind = /收入|工资|报销|退款|收|入账/.test(line) && !cls ? 'income' : (cls?.kind || 'expense');
+    const strongIncome = /收款|收钱|到账|入账|向[你您]付款|给[你您]付款|向[你您]转账|给[你您]转账|收到转账|收到红包|工资|奖金|代发/.test(line) && !/群收款|退款|退回/.test(line);
+    const kind = strongIncome ? 'income' : (/收入|工资|报销|退款|收|入账/.test(line) && !cls ? 'income' : (cls?.kind || 'expense'));
     out.push({
-      type: require('./financial-intent').classify(line)==='finance_payment'?'transfer':require('./financial-intent').classify(line)||(/转账|转出|转到/.test(line) ? 'transfer' : kind === 'income' ? 'income' : 'expense'),
+      type: require('./financial-intent').classify(line)==='finance_payment'?'transfer':require('./financial-intent').classify(line)||(strongIncome ? 'income' : (/转账|转出|转到/.test(line) ? 'transfer' : kind === 'income' ? 'income' : 'expense')),
       amount_cents: amount,
       currency: 'CNY',
       txn_date: parseDateWords(line, today),

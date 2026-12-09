@@ -54,37 +54,74 @@ class CapturePipeline(
         const val EXTRA_NOTIF_ID = "notif_id"
 
         /**
-         * 根据通知提取的账户提示（如「招商银行(8812)」「支付宝花呗」「微信零钱」）匹配用户真实账户。
+         * 根据通知提取的账户提示（如「招商银行储蓄卡(8812)」「支付宝花呗」「微信零钱」）匹配用户真实账户。
+         * - 若提示为「未指明付款卡」，返回 null（等待银行通知校准或人工指定，绝不误挂到支付宝/微信余额）；
+         * - 同银行同时存在储蓄卡和信用卡时，按提示中的「信用卡/储蓄卡」精准区分。
          */
         fun matchAccountByHint(hint: String, accounts: List<AccountDto>, txnType: String = "expense"): Long? {
-            if (hint.isBlank() || accounts.isEmpty()) return null
+            if (hint.isBlank() || hint.contains("未指明") || accounts.isEmpty()) return null
             val active = accounts.filter { it.supportsTxnType(txnType) }
+            if (active.isEmpty()) return null
             val normalized = hint.trim().lowercase()
-            // 1. 精确包含或被包含（如「花呗」命中「支付宝花呗」）
-            active.firstOrNull {
-                val n = it.name.trim().lowercase()
-                n == normalized || n.contains(normalized) || normalized.contains(n)
-            }?.let { return it.id }
+            val wantCredit = normalized.contains("信用卡") || normalized.contains("贷记卡") || normalized.contains("掌上生活")
+            val wantDebit = normalized.contains("储蓄卡") || normalized.contains("借记卡") || normalized.contains("一卡通")
 
-            // 2. 尾号 4 位数字匹配（如 8812）
-            val tail = Regex("(\\d{4})").find(normalized)?.groupValues?.get(1)
-            if (tail != null) {
-                active.firstOrNull { it.name.contains(tail) }?.let { return it.id }
+            fun preferCardKind(candidates: List<AccountDto>): AccountDto? {
+                if (candidates.isEmpty()) return null
+                if (wantCredit) candidates.firstOrNull { it.isCreditType }?.let { return it }
+                if (wantDebit) candidates.firstOrNull { !it.isLiabilityType }?.let { return it }
+                return candidates.first()
             }
 
-            // 3. 机构关键词匹配（如 招商/招行、工商/工行、支付宝、微信、白条、花呗）
-            val keywords = listOf(
-                "花呗", "白条", "分付", "零钱通", "零钱", "余额宝", "支付宝", "微信", "云闪付",
-                "招商", "招行", "工商", "工行", "建设", "建行", "农业", "农行", "中国银行", "交通",
-                "邮储", "中信", "光大", "浦发", "广发", "兴业", "平安", "民生"
+            // 1. 尾号 4 位数字优先匹配（如 8812）
+            val tail = Regex("(\\d{4})").find(normalized)?.groupValues?.get(1)
+            if (tail != null) {
+                preferCardKind(active.filter { it.name.contains(tail) })?.let { return it.id }
+            }
+
+            // 2. 精准名称包含匹配
+            val nameHits = active.filter {
+                val n = it.name.trim().lowercase()
+                n == normalized || n.contains(normalized) || normalized.contains(n)
+            }
+            preferCardKind(nameHits)?.let { return it.id }
+
+            // 3. 机构关键词匹配（真实银行优先于通道）
+            val bankAliases = listOf(
+                listOf("花呗") to listOf("花呗"),
+                listOf("白条") to listOf("白条"),
+                listOf("分付") to listOf("分付"),
+                listOf("零钱通") to listOf("零钱通"),
+                listOf("余额宝") to listOf("余额宝"),
+                listOf("招商", "招行") to listOf("招商", "招行"),
+                listOf("工商", "工行") to listOf("工商", "工行"),
+                listOf("建设", "建行") to listOf("建设", "建行"),
+                listOf("农业", "农行") to listOf("农业", "农行"),
+                listOf("中国银行", "中行") to listOf("中国银行", "中行"),
+                listOf("交通", "交行") to listOf("交通", "交行"),
+                listOf("邮储", "邮政") to listOf("邮储", "邮政"),
+                listOf("中信") to listOf("中信"),
+                listOf("光大") to listOf("光大"),
+                listOf("浦发") to listOf("浦发"),
+                listOf("广发") to listOf("广发"),
+                listOf("兴业") to listOf("兴业"),
+                listOf("平安") to listOf("平安"),
+                listOf("民生") to listOf("民生"),
+                listOf("云闪付") to listOf("云闪付"),
+                listOf("零钱", "微信") to listOf("微信", "零钱"),
+                listOf("支付宝") to listOf("支付宝")
             )
-            val hitKey = keywords.firstOrNull { normalized.contains(it) }
-            if (hitKey != null) {
-                active.firstOrNull {
-                    it.name.contains(hitKey, ignoreCase = true) ||
-                        (it.logoName ?: "").contains(hitKey, ignoreCase = true) ||
-                        (it.institution ?: "").contains(hitKey, ignoreCase = true)
-                }?.let { return it.id }
+            for ((hintKeys, accKeys) in bankAliases) {
+                if (hintKeys.any { normalized.contains(it) }) {
+                    val matched = active.filter { acc ->
+                        accKeys.any { k ->
+                            acc.name.contains(k, ignoreCase = true) ||
+                                (acc.logoName ?: "").contains(k, ignoreCase = true) ||
+                                (acc.institution ?: "").contains(k, ignoreCase = true)
+                        }
+                    }
+                    preferCardKind(matched)?.let { return it.id }
+                }
             }
             return null
         }
@@ -140,26 +177,45 @@ class CapturePipeline(
         )
         if (dedup.decision == DedupDecision.EXACT_SAME_NOTIFICATION) return null
 
-        // 2. 尝试匹配真实账户（先按通知账户提示智能匹配，再回退用户设置的默认兜底账户）
+        // 2. 尝试匹配真实账户（先按通知账户提示智能匹配，若未指明付款卡则不盲目回落到默认兜底账户）
         var resolvedAccountId: Long? = null
+        var remoteAccounts: List<AccountDto> = emptyList()
         if (config.hasServerUrl && prefs.getToken().isNotBlank()) {
-            val remoteAccounts = withTimeoutOrNull(2_000L) {
+            remoteAccounts = withTimeoutOrNull(2_000L) {
                 runCatching { client.api.accounts().accounts }.getOrNull()
             }.orEmpty()
             resolvedAccountId = matchAccountByHint(parsedLocal.accountHint, remoteAccounts, parsedLocal.txnType)
-            if (resolvedAccountId == null && config.defaultAccountId > 0L) {
+            if (resolvedAccountId == null && parsedLocal.hasExplicitFundingSource && config.defaultAccountId > 0L) {
                 val allowed = remoteAccounts.none { it.id == config.defaultAccountId && !it.supportsTxnType(parsedLocal.txnType) }
                 if (allowed) resolvedAccountId = config.defaultAccountId
             }
-        } else if (config.defaultAccountId > 0L) {
+        } else if (parsedLocal.hasExplicitFundingSource && config.defaultAccountId > 0L) {
             resolvedAccountId = config.defaultAccountId
         }
 
-        // 3. 混合解析：若开启后端 AI 且需要智能分类/账户匹配，则限时 3 秒调 /api/open/ai/bill (confirm=false)
+        // 2.5 通道升级：若 60 秒前先来了支付宝/微信通道待确认通知，现在真实银行卡（如招行）通知到达，自动升级其真实扣款卡！
+        if (dedup.decision == DedupDecision.CROSS_CHANNEL_DUPLICATE && parsedLocal.isBankSource) {
+            val prevCaptureId = dedup.matched?.linkedCaptureId
+            if (prevCaptureId != null) {
+                val prev = db.pendingCaptureDao().getById(prevCaptureId)
+                if (prev != null && prev.status == "PENDING" && prev.packageName in setOf("com.eg.android.AlipayGphone", "com.tencent.mm")) {
+                    db.pendingCaptureDao().upgradeFundingAccount(
+                        id = prev.id,
+                        accountId = resolvedAccountId ?: prev.accountId,
+                        accountHint = parsedLocal.accountHint,
+                        reason = "已由${parsedLocal.sourceLabel}通知自动校准真实扣款卡：${parsedLocal.accountHint}"
+                    )
+                    return db.pendingCaptureDao().getById(prev.id)
+                }
+            }
+        }
+
+        // 3. 混合解析：若开启后端 AI 且需要智能分类/商家补全，限时 3 秒调 /api/open/ai/bill (confirm=false)
+        //    保护原则：绝不用 AI 的猜测覆盖本地已精准匹配的银行卡，也绝不把本地已识别的收入/退款翻成支出！
         var resolvedCategoryId: Long? = null
         var resolvedCategoryName: String? = parsedLocal.categoryHint
         var resolvedMerchant = parsedLocal.merchant
-        var resolvedType = parsedLocal.txnType
+        val resolvedType = parsedLocal.txnType
         var confidence = parsedLocal.confidence
 
         if (config.useBackendAi && config.hasServerUrl && prefs.getToken().isNotBlank() && parsedLocal.needsAiEnrichment) {
@@ -170,12 +226,16 @@ class CapturePipeline(
             }
             val draft = aiResp?.drafts?.firstOrNull()
             if (draft != null && draft.amountCents > 0L) {
-                if (draft.accountId != null && draft.accountId > 0L) resolvedAccountId = draft.accountId
+                if (resolvedAccountId == null && parsedLocal.hasExplicitFundingSource && draft.accountId != null && draft.accountId > 0L) {
+                    val okAcc = remoteAccounts.none { it.id == draft.accountId && !it.supportsTxnType(resolvedType) }
+                    if (okAcc) resolvedAccountId = draft.accountId
+                }
                 if (draft.categoryId != null && draft.categoryId > 0L) resolvedCategoryId = draft.categoryId
                 if (!draft.categoryName.isNullOrBlank()) resolvedCategoryName = draft.categoryName
                 if (!draft.merchant.isNullOrBlank()) resolvedMerchant = draft.merchant
-                if (draft.type in setOf("expense", "income", "transfer", "refund")) resolvedType = draft.type
-                confidence = maxOf(confidence, 0.88f)
+                if (parsedLocal.hasExplicitFundingSource) {
+                    confidence = maxOf(confidence, 0.88f)
+                }
             }
         }
 

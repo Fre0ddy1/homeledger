@@ -17,7 +17,9 @@ data class ParsedPayment(
     val txnDate: String,
     val txnTime: String,
     val confidence: Float,         // 0.0f .. 1.0f
-    val needsAiEnrichment: Boolean = false
+    val needsAiEnrichment: Boolean = false,
+    val hasExplicitFundingSource: Boolean = true,
+    val isBankSource: Boolean = false
 )
 
 /**
@@ -29,14 +31,16 @@ object PaymentTextParser {
     private val DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd")
     private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss")
 
-    private val BANK_PREFIX_MAP = listOf(
-        "招商银行" to "招商银行", "招行" to "招商银行", "掌上生活" to "招商银行信用卡",
+    /** 真实银行机构（优先级永远高于「支付宝 / 微信支付」支付通道） */
+    private val REAL_BANK_MAP = listOf(
+        "掌上生活" to "招商银行信用卡",
+        "招商银行" to "招商银行", "招行" to "招商银行",
         "工商银行" to "工商银行", "工行" to "工商银行",
         "建设银行" to "建设银行", "建行" to "建设银行",
         "农业银行" to "农业银行", "农行" to "农业银行",
         "中国银行" to "中国银行", "中行" to "中国银行",
         "交通银行" to "交通银行", "交行" to "交通银行",
-        "邮储银行" to "邮储银行", "邮政储蓄" to "邮储银行",
+        "邮储银行" to "邮储银行", "邮政储蓄" to "邮储银行", "邮储" to "邮储银行",
         "中信银行" to "中信银行",
         "光大银行" to "光大银行",
         "浦发银行" to "浦发银行",
@@ -44,17 +48,46 @@ object PaymentTextParser {
         "兴业银行" to "兴业银行",
         "平安银行" to "平安银行", "平安口袋" to "平安银行",
         "民生银行" to "民生银行",
-        "支付宝" to "支付宝", "花呗" to "支付宝花呗",
+        "华夏银行" to "华夏银行",
+        "北京银行" to "北京银行",
+        "上海银行" to "上海银行",
+        "宁波银行" to "宁波银行",
+        "杭州银行" to "杭州银行",
+        "南京银行" to "南京银行",
+        "江苏银行" to "江苏银行"
+    )
+
+    private val BANK_PREFIX_MAP = REAL_BANK_MAP + listOf(
+        "花呗" to "支付宝花呗",
         "京东白条" to "京东白条", "白条" to "京东白条",
         "微信分付" to "微信分付", "分付" to "微信分付",
         "美团月付" to "美团月付", "抖音月付" to "抖音月付",
+        "支付宝" to "支付宝",
         "云闪付" to "云闪付"
     )
 
+    private val BANK_PACKAGES = setOf(
+        "cmb.pb", "com.cmbchina.ccd.pluto.cmbActivity", "com.icbc",
+        "com.android.bankabc", "com.chinamworld.bocmbci", "com.chinamworld.main",
+        "com.bankcomm.Bankcomm", "com.yitong.mbank.psbc", "com.ecitic.bank.mobile",
+        "com.cebbank.mobile.cemb", "cn.com.spdb.mobilebank.per", "com.cgbchina.xpt",
+        "com.cib.cibmb", "com.pingan.paces.ccms", "cn.com.cmbc.newmbank"
+    )
+
     private val REFUND_KEYWORDS = listOf("退款", "退回", "退货", "撤单返还")
+
+    /** 强收入信号：如「向你付款」「给你转账」「收钱码到账」「支付宝收款」，即使含「付款/转账」也必为收入 */
+    private val STRONG_INCOME_PHRASES = listOf(
+        "收款", "收钱", "收钱码", "到账", "入账", "转入", "已存入",
+        "向你付款", "向您付款", "给你付款", "给您付款",
+        "向你支付", "向您支付", "给你支付", "给您支付",
+        "向你转账", "向您转账", "给你转账", "给您转账",
+        "收到转账", "收到红包", "收到一笔", "收到了", "收益到账", "发薪", "工资", "奖金", "代发", "分红"
+    )
+
     private val TRANSFER_KEYWORDS = listOf("转账", "还款", "自转", "提现", "充值", "转至本人", "信用卡还款", "还花呗", "还白条")
-    private val INCOME_KEYWORDS = listOf("收款", "到账", "入账", "收入", "转入", "工资", "奖金", "代发", "收款成功", "收到")
-    private val EXPENSE_KEYWORDS = listOf("支付", "付款", "消费", "支出", "扣款", "扣费", "转出", "代扣", "刷卡", "买单")
+    private val INCOME_KEYWORDS = listOf("收入", "收到", "收益", "红包")
+    private val EXPENSE_KEYWORDS = listOf("支付", "付款", "消费", "支出", "扣款", "扣费", "转出", "代扣", "刷卡", "买单", "付给")
 
     private val CATEGORY_KEYWORDS: List<Pair<List<String>, String>> = listOf(
         listOf("麦当劳", "肯德基", "星巴克", "瑞幸", "霸王茶姬", "喜茶", "蜜雪", "美团外卖", "饿了么", "餐厅", "饭店", "拉面", "火锅", "烧烤", "食堂", "便利店", "全家", "罗森", "7-11") to "餐饮",
@@ -66,9 +99,8 @@ object PaymentTextParser {
     )
 
     private val AMOUNT_PATTERNS = listOf(
-        // 明确货币前缀/后缀：人民币35.50元、¥35.50、CNY 35.50、35.50元
         Regex("(?:人民币|RMB|CNY|¥|￥)\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*元?"),
-        Regex("(?:支付|付款|消费|支出|扣款|扣费|收款|到账|入账|转出|转入|退款|金额|交易|还款|提现)[^\\d¥￥]{0,10}(?:人民币|RMB|CNY|¥|￥)?\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*元?"),
+        Regex("(?:支付|付款|消费|支出|扣款|扣费|收款|收钱|到账|入账|转出|转入|退款|金额|交易|还款|提现|转账|收到)[^\\d¥￥]{0,10}(?:人民币|RMB|CNY|¥|￥)?\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*元?"),
         Regex("([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*元")
     )
 
@@ -79,7 +111,12 @@ object PaymentTextParser {
         Regex("在\\s*([^，,。；;\\s]{2,20})\\s*(?:支出|扣款|刷卡)")
     )
 
-    private val CARD_TAIL_PATTERN = Regex("(?:尾号|卡号\\*|\\*{2,4})(\\d{4})")
+    /** 兼容「尾号8812」「账户8812」「卡号*8812」「**8812」「(8812)」「（8812）」 */
+    private val CARD_TAIL_PATTERN = Regex("(?:尾号|账户|卡号\\*?|\\*{2,4}|[(（])(\\d{4})(?:[)）]|\\b|[^\\d])")
+
+    private val BRAND_NOISE_FOR_TYPE = listOf(
+        "微信支付", "支付宝", "支付助手", "财付通", "云闪付", "微信收款助手", "收款助手", "快捷支付"
+    )
 
     fun parse(
         packageName: String,
@@ -97,7 +134,7 @@ object PaymentTextParser {
 
         val txnType = detectType(combined)
         val sourceLabel = detectSourceLabel(packageName, combined)
-        val accountHint = detectAccountHint(packageName, combined, sourceLabel)
+        val (accountHint, explicitFunding, isBank) = detectAccountInfo(packageName, combined, sourceLabel, txnType)
         val merchant = extractMerchant(combined, sourceLabel)
         val categoryHint = if (txnType == "expense") inferCategory(merchant + " " + combined) else null
 
@@ -108,12 +145,14 @@ object PaymentTextParser {
         var confidence = 0.60f
         if (sourceLabel != "银行/短信通知") confidence += 0.15f
         if (merchant.isNotBlank() && merchant != sourceLabel) confidence += 0.12f
-        if (accountHint.isNotBlank()) confidence += 0.08f
+        if (explicitFunding) confidence += 0.08f
         if (categoryHint != null) confidence += 0.05f
+        // 若支付宝/微信消费通知未说明实际扣款卡（可能是通过招行/工行等银行卡支付），降权进入待确认，等待银行通知校准
+        if (!explicitFunding && txnType == "expense") confidence = minOf(confidence, 0.78f)
         if (txnType == "transfer" || txnType == "refund") confidence = minOf(confidence, 0.72f)
         confidence = confidence.coerceIn(0.1f, 0.99f)
 
-        val needsAi = categoryHint == null || merchant == sourceLabel || merchant.isBlank()
+        val needsAi = (txnType == "expense" && categoryHint == null) || merchant == sourceLabel || merchant.isBlank()
 
         return ParsedPayment(
             packageName = packageName,
@@ -128,13 +167,15 @@ object PaymentTextParser {
             txnDate = txnDate,
             txnTime = txnTime,
             confidence = confidence,
-            needsAiEnrichment = needsAi
+            needsAiEnrichment = needsAi,
+            hasExplicitFundingSource = explicitFunding,
+            isBankSource = isBank
         )
     }
 
     internal fun extractAmountCents(text: String): Long? {
-        // 先剔除“余额xxx元”片段避免误提取账户余额为消费金额
-        val stripped = text.replace(Regex("(?:当前|可用)?余额[^，,。；;\\s]{0,16}"), " ")
+        // 先剔除「余额xxx元」片段避免误提取账户余额为消费金额（但保留「余额宝」本体不误伤前文）
+        val stripped = text.replace(Regex("(?:当前|可用|活期|账户)?余额(?!宝)[^，,。；;\\s]{0,16}"), " ")
         for (pattern in AMOUNT_PATTERNS) {
             val m = pattern.find(stripped) ?: continue
             val cents = decimalToCents(m.groupValues[1])
@@ -151,18 +192,29 @@ object PaymentTextParser {
         return intPart * 100L + fracPart
     }
 
-    private val BRAND_NOISE_FOR_TYPE = listOf("微信支付", "支付宝", "支付助手", "财付通", "云闪付", "微信收款助手", "收款助手")
-
     private fun detectType(text: String): String {
-        // 先剔除「微信支付」「支付宝」等应用/品牌名，避免名称中的「支付」二字把收款误判为支出
         var cleaned = text
         for (brand in BRAND_NOISE_FOR_TYPE) {
             cleaned = cleaned.replace(brand, " ")
         }
+        // 剔除「收款方：xxx」标签本身，避免把支出通知中的「收款方：瑞幸咖啡」误识别为收款
+        val cleanedForIncome = cleaned
+            .replace(Regex("收款方[:：]?"), " ")
+            .replace(Regex("收款人[:：]?"), " ")
+            .replace("群收款", " ")
+
         if (REFUND_KEYWORDS.any { cleaned.contains(it) }) return "refund"
+
+        // 强收入信号优先判定（解决「支付宝收款」「某某向你付款」「收到转账」「收钱码到账」被误判为支出/转账）
+        val isStrongIncome = STRONG_INCOME_PHRASES.any { cleanedForIncome.contains(it) }
+        val hasExplicitSelfOutflow = listOf("你已向", "你向", "向商家", "消费", "支出", "扣款", "扣费", "刷卡", "买单")
+            .any { cleanedForIncome.contains(it) }
+        if (isStrongIncome && !hasExplicitSelfOutflow) return "income"
+
         if (TRANSFER_KEYWORDS.any { cleaned.contains(it) }) return "transfer"
-        val hasIncome = INCOME_KEYWORDS.any { cleaned.contains(it) }
-        val hasExpense = EXPENSE_KEYWORDS.any { cleaned.contains(it) }
+
+        val hasIncome = INCOME_KEYWORDS.any { cleanedForIncome.contains(it) }
+        val hasExpense = EXPENSE_KEYWORDS.any { cleanedForIncome.contains(it) }
         return when {
             hasIncome && !hasExpense -> "income"
             hasExpense -> "expense"
@@ -181,26 +233,76 @@ object PaymentTextParser {
         "com.chinamworld.bocmbci" -> "中国银行"
         "com.chinamworld.main" -> "建设银行"
         "com.bankcomm.Bankcomm" -> "交通银行"
-        else -> BANK_PREFIX_MAP.firstOrNull { text.contains(it.first) }?.second ?: "银行/短信通知"
+        else -> REAL_BANK_MAP.firstOrNull { text.contains(it.first) }?.second
+            ?: BANK_PREFIX_MAP.firstOrNull { text.contains(it.first) }?.second
+            ?: "银行/短信通知"
     }
 
-    private fun detectAccountHint(pkg: String, text: String, sourceLabel: String): String {
+    private data class AccountInfo(
+        val hint: String,
+        val explicitFunding: Boolean,
+        val isBankSource: Boolean
+    )
+
+    private fun detectAccountInfo(pkg: String, text: String, sourceLabel: String, txnType: String): AccountInfo {
         val tail = CARD_TAIL_PATTERN.find(text)?.groupValues?.get(1)
-        val matchedBank = BANK_PREFIX_MAP.firstOrNull { text.contains(it.first) }?.second
-        return when {
-            text.contains("花呗") -> "支付宝花呗"
-            text.contains("京东白条") || text.contains("白条") -> "京东白条"
-            text.contains("分付") -> "微信分付"
-            text.contains("美团月付") -> "美团月付"
-            text.contains("抖音月付") -> "抖音月付"
-            text.contains("零钱通") -> "微信零钱通"
-            text.contains("微信零钱") || (pkg == "com.tencent.mm" && text.contains("零钱")) -> "微信零钱"
-            text.contains("余额宝") -> "支付宝余额宝"
-            matchedBank != null && tail != null -> "$matchedBank($tail)"
-            matchedBank != null -> matchedBank
-            tail != null -> "$sourceLabel($tail)"
-            else -> sourceLabel
+        val realBank = REAL_BANK_MAP.firstOrNull { text.contains(it.first) }?.second
+        val isCreditCard = text.contains("信用卡") || text.contains("贷记卡") || text.contains("掌上生活")
+        val isDebitCard = text.contains("储蓄卡") || text.contains("借记卡") || text.contains("一卡通")
+        val isBankPkg = pkg in BANK_PACKAGES || (pkg.contains("mms") || pkg.contains("messaging")) && realBank != null
+
+        fun formatBankHint(bankName: String): String {
+            val base = when {
+                isCreditCard && !bankName.contains("信用卡") -> "${bankName}信用卡"
+                isDebitCard && !bankName.contains("储蓄卡") -> "${bankName}储蓄卡"
+                else -> bankName
+            }
+            return if (tail != null) "$base($tail)" else base
         }
+
+        // 1. 消费信贷工具（花呗/白条/分付/月付）属于明确独立账户
+        when {
+            text.contains("花呗") -> return AccountInfo("支付宝花呗", explicitFunding = true, isBankSource = false)
+            text.contains("京东白条") || text.contains("白条") -> return AccountInfo("京东白条", explicitFunding = true, isBankSource = false)
+            text.contains("分付") -> return AccountInfo("微信分付", explicitFunding = true, isBankSource = false)
+            text.contains("美团月付") -> return AccountInfo("美团月付", explicitFunding = true, isBankSource = false)
+            text.contains("抖音月付") -> return AccountInfo("抖音月付", explicitFunding = true, isBankSource = false)
+        }
+
+        // 2. 只要出现真实银行名（或来自银行 App），真实扣款卡永远优先于「支付宝/微信支付」通道！
+        if (realBank != null) {
+            return AccountInfo(formatBankHint(realBank), explicitFunding = true, isBankSource = true)
+        }
+        if (pkg in BANK_PACKAGES) {
+            return AccountInfo(formatBankHint(sourceLabel), explicitFunding = true, isBankSource = true)
+        }
+
+        // 3. 明确指明了电子钱包自有余额/零钱/余额宝/零钱通
+        when {
+            text.contains("零钱通") -> return AccountInfo("微信零钱通", explicitFunding = true, isBankSource = false)
+            text.contains("微信零钱") || (pkg == "com.tencent.mm" && text.contains("零钱")) ->
+                return AccountInfo("微信零钱", explicitFunding = true, isBankSource = false)
+            text.contains("余额宝") -> return AccountInfo("支付宝余额宝", explicitFunding = true, isBankSource = false)
+            pkg == "com.eg.android.AlipayGphone" && (text.contains("账户余额") || text.contains("支付宝余额")) ->
+                return AccountInfo("支付宝", explicitFunding = true, isBankSource = false)
+        }
+
+        // 4. 支付宝/微信「收款」默认入账到支付宝余额 / 微信零钱
+        if (txnType == "income") {
+            if (pkg == "com.eg.android.AlipayGphone") return AccountInfo("支付宝", explicitFunding = true, isBankSource = false)
+            if (pkg == "com.tencent.mm") return AccountInfo("微信零钱", explicitFunding = true, isBankSource = false)
+        }
+
+        // 5. 支付宝/微信「支出」通知里既没写银行卡也没写余额/花呗/零钱 → 很可能是绑卡快捷支付，标记为未指明付款卡
+        if (pkg == "com.eg.android.AlipayGphone") {
+            return AccountInfo("支付宝（未指明付款卡）", explicitFunding = false, isBankSource = false)
+        }
+        if (pkg == "com.tencent.mm") {
+            return AccountInfo("微信支付（未指明付款卡）", explicitFunding = false, isBankSource = false)
+        }
+
+        val fallback = if (tail != null) "$sourceLabel($tail)" else sourceLabel
+        return AccountInfo(fallback, explicitFunding = isBankPkg || tail != null, isBankSource = isBankPkg)
     }
 
     private fun extractMerchant(text: String, fallback: String): String {

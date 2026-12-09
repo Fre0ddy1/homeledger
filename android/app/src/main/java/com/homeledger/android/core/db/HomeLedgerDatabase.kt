@@ -100,6 +100,9 @@ interface PendingCaptureDao {
     @Query("UPDATE pending_captures SET status = :status, reason = :reason WHERE id = :id")
     suspend fun updateStatusAndReason(id: Long, status: String, reason: String)
 
+    @Query("UPDATE pending_captures SET accountId = :accountId, accountHint = :accountHint, reason = :reason WHERE id = :id")
+    suspend fun upgradeFundingAccount(id: Long, accountId: Long?, accountHint: String, reason: String)
+
     @Query(
         "UPDATE pending_captures SET txnType = :type, amountCents = :amountCents, merchant = :merchant, " +
             "accountId = :accountId, categoryId = :categoryId, note = :note, status = :status WHERE id = :id"
