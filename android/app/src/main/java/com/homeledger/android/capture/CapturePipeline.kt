@@ -56,9 +56,9 @@ class CapturePipeline(
         /**
          * 根据通知提取的账户提示（如「招商银行(8812)」「支付宝花呗」「微信零钱」）匹配用户真实账户。
          */
-        fun matchAccountByHint(hint: String, accounts: List<AccountDto>): Long? {
+        fun matchAccountByHint(hint: String, accounts: List<AccountDto>, txnType: String = "expense"): Long? {
             if (hint.isBlank() || accounts.isEmpty()) return null
-            val active = accounts.filter { !it.isArchived }
+            val active = accounts.filter { it.supportsTxnType(txnType) }
             val normalized = hint.trim().lowercase()
             // 1. 精确包含或被包含（如「花呗」命中「支付宝花呗」）
             active.firstOrNull {
@@ -146,9 +146,12 @@ class CapturePipeline(
             val remoteAccounts = withTimeoutOrNull(2_000L) {
                 runCatching { client.api.accounts().accounts }.getOrNull()
             }.orEmpty()
-            resolvedAccountId = matchAccountByHint(parsedLocal.accountHint, remoteAccounts)
-        }
-        if (resolvedAccountId == null && config.defaultAccountId > 0L) {
+            resolvedAccountId = matchAccountByHint(parsedLocal.accountHint, remoteAccounts, parsedLocal.txnType)
+            if (resolvedAccountId == null && config.defaultAccountId > 0L) {
+                val allowed = remoteAccounts.none { it.id == config.defaultAccountId && !it.supportsTxnType(parsedLocal.txnType) }
+                if (allowed) resolvedAccountId = config.defaultAccountId
+            }
+        } else if (config.defaultAccountId > 0L) {
             resolvedAccountId = config.defaultAccountId
         }
 
@@ -269,9 +272,9 @@ class CapturePipeline(
         if (accountId == null || accountId <= 0L) {
             val cfg = prefs.currentConfig()
             val remoteAccounts = runCatching { client.api.accounts().accounts }.getOrDefault(emptyList())
-            accountId = matchAccountByHint(item.accountHint, remoteAccounts)
-                ?: cfg.defaultAccountId.takeIf { it > 0L }
-                ?: remoteAccounts.firstOrNull { !it.isArchived }?.id
+            accountId = matchAccountByHint(item.accountHint, remoteAccounts, item.txnType)
+                ?: cfg.defaultAccountId.takeIf { id -> id > 0L && remoteAccounts.none { it.id == id && !it.supportsTxnType(item.txnType) } }
+                ?: remoteAccounts.firstOrNull { it.supportsTxnType(item.txnType) }?.id
             if (accountId != null && accountId > 0L) {
                 db.pendingCaptureDao().updateEdited(
                     id = item.id,

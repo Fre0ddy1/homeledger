@@ -59,6 +59,7 @@ import com.homeledger.android.AppContainer
 import com.homeledger.android.core.network.AccountDto
 import com.homeledger.android.core.network.CategoryDto
 import com.homeledger.android.core.network.CreateTxnRequest
+import com.homeledger.android.core.network.FinanceRepayRequest
 import com.homeledger.android.core.network.RefundRequest
 import com.homeledger.android.core.network.TransactionDto
 import com.homeledger.android.core.ui.components.AccountSelectorField
@@ -407,14 +408,15 @@ fun NewTransactionDialog(
             runCatching { container.client.api.accounts() }
                 .onSuccess { resp ->
                     accounts = resp.accounts.filter { !it.isArchived }
-                    if (selectedAccountId == null) {
+                    val eligible = accounts.filter { it.supportsTxnType("expense") }
+                    if (selectedAccountId == null || eligible.none { it.id == selectedAccountId }) {
                         val defaultId = container.prefs.currentConfig().defaultAccountId
-                        selectedAccountId = accounts.firstOrNull { it.id == defaultId }?.id
-                            ?: accounts.firstOrNull { !it.isLiabilityType }?.id
-                            ?: accounts.firstOrNull()?.id
+                        selectedAccountId = eligible.firstOrNull { it.id == defaultId }?.id
+                            ?: eligible.firstOrNull { !it.isLiabilityType }?.id
+                            ?: eligible.firstOrNull()?.id
                     }
                     if (selectedToAccountId == null) {
-                        selectedToAccountId = accounts.firstOrNull { it.id != selectedAccountId }?.id
+                        selectedToAccountId = eligible.firstOrNull { it.id != selectedAccountId }?.id
                     }
                 }
                 .onFailure { e -> errorMsg = "账户加载失败：${container.client.extractErrorMessage(e)}" }
@@ -427,6 +429,29 @@ fun NewTransactionDialog(
     LaunchedEffect(Unit) { loadMeta() }
 
     val isTransferLike = uiType == "transfer" || uiType == "repay_card"
+    // 按后端 account-policy 严格过滤每个类型允许的账户（排除代垫待收款 receivable / 贷款 / 应付等受管账户）
+    val primaryAccounts = remember(accounts, uiType) {
+        when (uiType) {
+            "repay_card" -> accounts.filter { !it.isArchived && it.isFundingType }
+            "transfer" -> accounts.filter { it.supportsTxnType("transfer") }
+            else -> accounts.filter { it.supportsTxnType(uiType) }
+        }
+    }
+    val targetAccounts = remember(accounts, uiType, selectedAccountId) {
+        when (uiType) {
+            "repay_card" -> accounts.filter { !it.isArchived && it.isCreditType && it.id != selectedAccountId }
+            "transfer" -> accounts.filter { it.supportsTxnType("transfer") && it.id != selectedAccountId }
+            else -> emptyList()
+        }
+    }
+    LaunchedEffect(primaryAccounts, targetAccounts, uiType) {
+        if (selectedAccountId == null || primaryAccounts.none { it.id == selectedAccountId }) {
+            selectedAccountId = primaryAccounts.firstOrNull()?.id
+        }
+        if (isTransferLike && (selectedToAccountId == null || targetAccounts.none { it.id == selectedToAccountId })) {
+            selectedToAccountId = targetAccounts.firstOrNull()?.id
+        }
+    }
     val filteredCats = categories.filter {
         (uiType == "expense" && it.kind == "expense") || (uiType == "income" && it.kind == "income")
     }
@@ -521,22 +546,21 @@ fun NewTransactionDialog(
 
             AccountSelectorField(
                 label = when (uiType) {
-                    "transfer" -> "转出账户"
+                    "transfer" -> "转出账户（自有资产）"
                     "repay_card" -> "付款账户（储蓄卡/余额）"
                     "income" -> "收款账户"
                     else -> "付款账户"
                 },
-                accounts = accounts,
+                accounts = primaryAccounts,
                 selectedAccountId = selectedAccountId,
                 onSelect = { selectedAccountId = it.id; errorMsg = null },
                 onRetryLoad = { loadMeta() }
             )
 
             if (isTransferLike) {
-                val targetCandidates = accounts.filter { it.id != selectedAccountId }
                 AccountSelectorField(
-                    label = if (uiType == "repay_card") "待还账户（信用卡 / 花呗 / 白条）" else "转入账户",
-                    accounts = targetCandidates,
+                    label = if (uiType == "repay_card") "待还账户（信用卡 / 花呗 / 白条）" else "转入账户（自有资产）",
+                    accounts = targetAccounts,
                     selectedAccountId = selectedToAccountId,
                     onSelect = { selectedToAccountId = it.id; errorMsg = null },
                     onRetryLoad = { loadMeta() }
@@ -611,17 +635,42 @@ fun NewTransactionDialog(
                             val today = LocalDate.now().toString()
                             val nowTime = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
                             val ledgerId = container.prefs.currentConfig().currentLedgerId
-                            val apiType = if (uiType == "repay_card") "transfer" else uiType
+                            if (uiType == "repay_card") {
+                                try {
+                                    val resp = container.client.api.createFinanceRepayment(
+                                        FinanceRepayRequest(
+                                            targetKind = "card",
+                                            targetId = selectedToAccountId!!,
+                                            accountId = selectedAccountId!!,
+                                            amountCents = cents,
+                                            date = today,
+                                            time = nowTime,
+                                            operationKey = "and_rep_${ledgerId}_${System.currentTimeMillis()}"
+                                        )
+                                    )
+                                    if (resp.ok) {
+                                        onSaved("已登记信用还款 ${formatMoney(cents)}")
+                                    } else {
+                                        errorMsg = resp.error ?: "还款失败"
+                                    }
+                                } catch (e: Exception) {
+                                    errorMsg = container.client.extractErrorMessage(e)
+                                } finally {
+                                    saving = false
+                                }
+                                return@launch
+                            }
+
                             val req = CreateTxnRequest(
-                                type = apiType,
+                                type = uiType,
                                 amountCents = cents,
                                 accountId = selectedAccountId,
-                                toAccountId = if (isTransferLike) selectedToAccountId else null,
+                                toAccountId = if (uiType == "transfer") selectedToAccountId else null,
                                 categoryId = if (!isTransferLike) selectedCategoryId else null,
                                 txnDate = today,
                                 txnTime = nowTime,
                                 merchant = merchant.trim(),
-                                note = note.trim().ifBlank { if (uiType == "repay_card") "信用账户还款" else "" },
+                                note = note.trim(),
                                 source = "android_manual",
                                 clientDedupKey = "man_${ledgerId}_${System.currentTimeMillis()}"
                             )

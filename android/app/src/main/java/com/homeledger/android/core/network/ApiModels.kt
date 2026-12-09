@@ -124,10 +124,33 @@ data class AccountDto(
     val institution: String? = null,
     @SerialName("include_in_net") val includeInNet: Int = 1,
     @Serializable(with = FlexibleBooleanSerializer::class)
-    @SerialName("is_archived") val isArchived: Boolean = false
+    @SerialName("is_archived") val isArchived: Boolean = false,
+    @SerialName("transaction_types") val transactionTypes: List<String> = emptyList()
 ) {
     val isLiabilityType: Boolean
-        get() = type in setOf("credit", "credit_line", "loan")
+        get() = type in setOf("credit", "credit_line", "loan", "payable")
+
+    val isSystemDebtType: Boolean
+        get() = type in setOf("loan", "receivable", "payable")
+
+    val isCreditType: Boolean
+        get() = type in setOf("credit", "credit_line")
+
+    val isFundingType: Boolean
+        get() = type in setOf("cash", "debit", "virtual", "prepaid")
+
+    /**
+     * 与后端 src/lib/account-policy.js 保持 100% 一致：
+     * - receivable（代垫待收款）/ payable / loan 严禁出现在普通收支/转账选择器中；
+     * - 信用卡 / 消费信贷（credit / credit_line）可用于支出/收入/退款，不能用于普通转账（走还款入口）。
+     */
+    fun supportsTxnType(txnType: String): Boolean {
+        if (isArchived) return false
+        if (isSystemDebtType) return false
+        if (transactionTypes.isNotEmpty()) return txnType in transactionTypes
+        if (isCreditType && txnType in setOf("transfer", "invest_buy", "invest_sell", "lend", "borrow")) return false
+        return true
+    }
 }
 
 /**
@@ -255,6 +278,24 @@ data class CreateTxnResponse(
 data class RefundRequest(
     @SerialName("amount_cents") val amountCents: Long? = null,
     val note: String = ""
+)
+
+@Serializable
+data class FinanceRepayRequest(
+    @SerialName("target_kind") val targetKind: String = "card",
+    @SerialName("target_id") val targetId: Long,
+    @SerialName("account_id") val accountId: Long,
+    @SerialName("amount_cents") val amountCents: Long,
+    val date: String,
+    val time: String? = null,
+    @SerialName("operation_key") val operationKey: String
+)
+
+@Serializable
+data class FinanceRepayResponse(
+    val ok: Boolean = false,
+    val id: Long = 0,
+    val error: String? = null
 )
 
 @Serializable

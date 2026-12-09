@@ -95,6 +95,9 @@ interface HomeLedgerApi {
     @GET("api/open/finance")
     suspend fun finance(): FinanceOverviewResponse
 
+    @POST("api/open/finance/repayments")
+    suspend fun createFinanceRepayment(@Body body: FinanceRepayRequest): FinanceRepayResponse
+
     @GET("api/open/calendar")
     suspend fun calendar(
         @Query("month") month: String? = null,

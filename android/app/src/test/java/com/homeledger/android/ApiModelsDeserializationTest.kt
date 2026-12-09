@@ -127,12 +127,22 @@ class ApiModelsDeserializationTest {
     @Test
     fun matchesAccountByHintAccurately() {
         val accounts = listOf(
-            AccountDto(id = 10, name = "微信零钱", type = "virtual"),
-            AccountDto(id = 20, name = "招行储蓄卡(8812)", type = "debit", institution = "招商银行"),
-            AccountDto(id = 30, name = "支付宝花呗", type = "credit_line")
+            AccountDto(id = 10, name = "微信零钱", type = "virtual", transactionTypes = listOf("expense", "income", "transfer")),
+            AccountDto(id = 20, name = "招行储蓄卡(8812)", type = "debit", institution = "招商银行", transactionTypes = listOf("expense", "income", "transfer")),
+            AccountDto(id = 30, name = "支付宝花呗", type = "credit_line", transactionTypes = listOf("expense", "income", "refund")),
+            AccountDto(id = 40, name = "代垫待收款", type = "receivable", transactionTypes = emptyList()),
+            AccountDto(id = 50, name = "房贷账户", type = "loan", transactionTypes = emptyList())
         )
         assertEquals(10L, CapturePipeline.matchAccountByHint("微信零钱", accounts))
         assertEquals(20L, CapturePipeline.matchAccountByHint("招商银行(8812)", accounts))
         assertEquals(30L, CapturePipeline.matchAccountByHint("花呗", accounts))
+        // 代垫待收款 / 贷款绝不允许参与普通收支/转账
+        assertEquals(null, CapturePipeline.matchAccountByHint("代垫待收款", accounts, "expense"))
+        assertTrue(!accounts[3].supportsTxnType("expense"))
+        assertTrue(!accounts[3].supportsTxnType("transfer"))
+        assertTrue(!accounts[4].supportsTxnType("expense"))
+        // 消费信贷可用于支出，不可用于普通转账（需走还款入口）
+        assertTrue(accounts[2].supportsTxnType("expense"))
+        assertTrue(!accounts[2].supportsTxnType("transfer"))
     }
 }

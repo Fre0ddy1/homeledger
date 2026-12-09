@@ -105,7 +105,7 @@ fun SettingsScreen(
 
     LaunchedEffect(config.currentLedgerId) {
         ledgers = runCatching { container.client.api.ledgers().ledgers }.getOrDefault(emptyList())
-        accounts = runCatching { container.client.api.accounts().accounts.filter { !it.isArchived } }.getOrDefault(emptyList())
+        accounts = runCatching { container.client.api.accounts().accounts.filter { it.supportsTxnType("expense") } }.getOrDefault(emptyList())
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -175,7 +175,7 @@ fun SettingsScreen(
                         onSelect = { acc -> scope.launch { container.prefs.setDefaultAccountId(acc.id) } },
                         onRetryLoad = {
                             scope.launch {
-                                accounts = runCatching { container.client.api.accounts().accounts.filter { !it.isArchived } }.getOrDefault(emptyList())
+                                accounts = runCatching { container.client.api.accounts().accounts.filter { it.supportsTxnType("expense") } }.getOrDefault(emptyList())
                             }
                         }
                     )

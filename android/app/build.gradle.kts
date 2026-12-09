@@ -14,8 +14,8 @@ android {
         applicationId = "com.homeledger.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11605
-        versionName = "1.16.2-beta.4"
+        versionCode = 11606
+        versionName = "1.16.2-beta.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

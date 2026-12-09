@@ -499,14 +499,16 @@ private fun EditCaptureSheet(
     var amountStr by remember { mutableStateOf(String.format(Locale.US, "%.2f", item.amountCents / 100.0)) }
     var merchant by remember { mutableStateOf(item.merchant) }
     var selectedAccId by remember(item.id) {
+        val eligible = accounts.filter { it.supportsTxnType(txnType) }
         mutableStateOf(
-            item.accountId
-                ?: CapturePipeline.matchAccountByHint(item.accountHint, accounts)
-                ?: accounts.firstOrNull()?.id
+            item.accountId?.takeIf { id -> eligible.any { it.id == id } }
+                ?: CapturePipeline.matchAccountByHint(item.accountHint, accounts, txnType)
+                ?: eligible.firstOrNull()?.id
         )
     }
     var selectedToAccId by remember(item.id) {
-        mutableStateOf(accounts.firstOrNull { it.id != selectedAccId }?.id)
+        val eligible = accounts.filter { it.supportsTxnType("transfer") }
+        mutableStateOf(eligible.firstOrNull { it.id != selectedAccId }?.id)
     }
     var selectedCatId by remember(item.id) {
         mutableStateOf(
@@ -516,12 +518,16 @@ private fun EditCaptureSheet(
                 }
         )
     }
-    LaunchedEffect(accounts) {
-        if (selectedAccId == null && accounts.isNotEmpty()) {
-            selectedAccId = CapturePipeline.matchAccountByHint(item.accountHint, accounts) ?: accounts.firstOrNull()?.id
+    val eligibleAccounts = remember(accounts, txnType) {
+        accounts.filter { it.supportsTxnType(txnType) }
+    }
+    LaunchedEffect(eligibleAccounts, txnType) {
+        if (selectedAccId == null || eligibleAccounts.none { it.id == selectedAccId }) {
+            selectedAccId = CapturePipeline.matchAccountByHint(item.accountHint, accounts, txnType)
+                ?: eligibleAccounts.firstOrNull()?.id
         }
-        if (selectedToAccId == null && accounts.size >= 2) {
-            selectedToAccId = accounts.firstOrNull { it.id != selectedAccId }?.id
+        if (txnType == "transfer" && (selectedToAccId == null || eligibleAccounts.none { it.id == selectedToAccId && it.id != selectedAccId })) {
+            selectedToAccId = eligibleAccounts.firstOrNull { it.id != selectedAccId }?.id
         }
     }
     LaunchedEffect(categories) {
@@ -576,8 +582,8 @@ private fun EditCaptureSheet(
             )
 
             AccountSelectorField(
-                label = if (txnType == "transfer") "转出账户" else "入账账户（必选）",
-                accounts = accounts,
+                label = if (txnType == "transfer") "转出账户（自有资产）" else "入账账户（必选）",
+                accounts = eligibleAccounts,
                 selectedAccountId = selectedAccId,
                 onSelect = { selectedAccId = it.id; localErr = null },
                 onRetryLoad = onRetryLoadMeta
@@ -585,8 +591,8 @@ private fun EditCaptureSheet(
 
             if (txnType == "transfer") {
                 AccountSelectorField(
-                    label = "转入账户（必选）",
-                    accounts = accounts.filter { it.id != selectedAccId },
+                    label = "转入账户（自有资产）",
+                    accounts = eligibleAccounts.filter { it.id != selectedAccId },
                     selectedAccountId = selectedToAccId,
                     onSelect = { selectedToAccId = it.id; localErr = null },
                     onRetryLoad = onRetryLoadMeta
