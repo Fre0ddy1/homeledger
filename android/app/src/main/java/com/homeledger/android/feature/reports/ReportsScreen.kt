@@ -56,10 +56,12 @@ fun ReportsScreen(container: AppContainer) {
 
     LaunchedEffect(kind) {
         scope.launch {
-            val month = YearMonth.now().toString()
+            val ym = YearMonth.now()
+            val fromDate = ym.atDay(1).toString()
+            val toDate = ym.atEndOfMonth().toString()
             val tDef = async { runCatching { container.client.api.reportTrend(6).trend }.getOrDefault(emptyList()) }
-            val cDef = async { runCatching { container.client.api.reportCategories(kind, month).categories }.getOrDefault(emptyList()) }
-            val cfDef = async { runCatching { container.client.api.cashflow() }.getOrNull() }
+            val cDef = async { runCatching { container.client.api.reportCategories(kind, fromDate, toDate).categories }.getOrDefault(emptyList()) }
+            val cfDef = async { runCatching { container.client.api.cashflow(fromDate, toDate) }.getOrNull() }
             trend = tDef.await()
             categories = cDef.await()
             cashflow = cfDef.await()
@@ -166,7 +168,7 @@ fun ReportsScreen(container: AppContainer) {
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Text("${cat.icon} ${cat.name} (${cat.cnt}笔)", fontWeight = FontWeight.Medium)
+                                            Text("${cat.icon} ${cat.name} (${cat.effectiveCount}笔)", fontWeight = FontWeight.Medium)
                                             Text(
                                                 "${formatMoney(cat.total)} · ${(frac * 100).toInt()}%",
                                                 style = MaterialTheme.typography.bodySmall,
@@ -192,7 +194,7 @@ fun ReportsScreen(container: AppContainer) {
                             EmptyPlaceholder("暂无现金流数据", "请检查网络连接后重试")
                         } else {
                             Text(
-                                text = "流出 ${formatMoney(cf.summary.outflow)} · 流入 ${formatMoney(cf.summary.inflow)} · 净流 ${formatMoney(cf.summary.net)}",
+                                text = "流出 ${formatMoney(cf.effectiveOutflow)} · 流入 ${formatMoney(cf.effectiveInflow)} · 净流 ${formatMoney(cf.net)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

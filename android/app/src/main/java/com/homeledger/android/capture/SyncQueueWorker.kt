@@ -12,12 +12,14 @@ import androidx.work.WorkerParameters
 import com.homeledger.android.HomeLedgerApp
 import com.homeledger.android.core.network.CreateTxnRequest
 import kotlinx.serialization.decodeFromString
+import retrofit2.HttpException
 import java.util.concurrent.TimeUnit
 
 /**
  * 离线同步队列 Worker：
  * 断网时全部自动记账与手动快记写入 Room sync_queue，
  * 恢复联网后由 WorkManager 自动按序幂等提交（带 client_dedup_key 防重复）。
+ * 若服务端返回 4xx 校验错误，如实回写到收件箱供用户核对，绝不静默丢单。
  */
 class SyncQueueWorker(
     appContext: Context,
@@ -49,8 +51,11 @@ class SyncQueueWorker(
                                 captureDao.updateStatus(item.captureId, nextStatus, resp.id)
                             }
                         } else {
-                            dao.updateState(item.id, "FAILED", item.retryCount + 1, resp.error ?: "服务端拒绝")
-                            anyRetryableFailure = true
+                            val err = resp.error ?: "服务端拒绝"
+                            dao.updateState(item.id, "FAILED", item.retryCount + 1, err)
+                            if (item.captureId != null) {
+                                captureDao.updateStatusAndReason(item.captureId, "PENDING", "同步失败：$err")
+                            }
                         }
                     }
                     "DELETE_TXN" -> {
@@ -62,8 +67,16 @@ class SyncQueueWorker(
                     }
                     else -> dao.updateState(item.id, "DONE", item.retryCount, null)
                 }
+            } catch (http: HttpException) {
+                val err = container.client.extractErrorMessage(http)
+                val permanentClientError = http.code() in 400..499 && http.code() != 429
+                dao.updateState(item.id, if (permanentClientError) "DONE" else "FAILED", item.retryCount + 1, err)
+                if (item.captureId != null) {
+                    captureDao.updateStatusAndReason(item.captureId, "PENDING", "服务端拒绝入账：$err")
+                }
+                if (!permanentClientError) anyRetryableFailure = true
             } catch (e: Exception) {
-                dao.updateState(item.id, "FAILED", item.retryCount + 1, e.message ?: "网络异常")
+                dao.updateState(item.id, "FAILED", item.retryCount + 1, container.client.extractErrorMessage(e))
                 anyRetryableFailure = true
             }
         }

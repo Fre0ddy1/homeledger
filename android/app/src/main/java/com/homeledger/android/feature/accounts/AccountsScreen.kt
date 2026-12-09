@@ -45,7 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.homeledger.android.AppContainer
 import com.homeledger.android.core.network.AccountDto
-import com.homeledger.android.core.network.AccountOverviewDto
+import com.homeledger.android.core.network.AccountsResponse
 import com.homeledger.android.core.network.CreateAccountRequest
 import com.homeledger.android.core.ui.components.BrandSquircle
 import com.homeledger.android.core.ui.components.HomeCard
@@ -66,11 +66,11 @@ private data class AccountTemplate(
 
 private val ACCOUNT_TEMPLATES = listOf(
     AccountTemplate("招商银行储蓄卡", "debit", "asset", "资产 · 储蓄卡", "cmb"),
-    AccountTemplate("微信零钱", "ewallet", "asset", "资产 · 电子钱包", "wechat"),
-    AccountTemplate("支付宝余额", "ewallet", "asset", "资产 · 电子钱包", "alipay"),
+    AccountTemplate("微信零钱", "virtual", "asset", "资产 · 电子钱包", "wechat"),
+    AccountTemplate("支付宝余额", "virtual", "asset", "资产 · 电子钱包", "alipay"),
     AccountTemplate("招商银行信用卡", "credit", "liability", "负债 · 信用卡", "cmb"),
-    AccountTemplate("支付宝花呗", "credit", "liability", "负债 · 消费信贷", "huabei"),
-    AccountTemplate("京东白条", "credit", "liability", "负债 · 消费信贷", "jdbaitiao")
+    AccountTemplate("支付宝花呗", "credit_line", "liability", "负债 · 消费信贷", "huabei"),
+    AccountTemplate("京东白条", "credit_line", "liability", "负债 · 消费信贷", "jdbaitiao")
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,21 +81,21 @@ fun AccountsScreen(
 ) {
     val scope = rememberCoroutineScope()
     var accounts by remember { mutableStateOf<List<AccountDto>>(emptyList()) }
-    var overview by remember { mutableStateOf<AccountOverviewDto?>(null) }
+    var overview by remember { mutableStateOf<AccountsResponse?>(null) }
     var showCreate by remember { mutableStateOf(false) }
 
     fun load() {
         scope.launch {
             val resp = runCatching { container.client.api.accounts() }.getOrNull()
-            accounts = resp?.accounts.orEmpty()
-            overview = resp?.overview
+            accounts = resp?.accounts.orEmpty().filter { !it.isArchived }
+            overview = resp
         }
     }
 
     LaunchedEffect(Unit) { load() }
 
-    val liabilities = accounts.filter { it.type in setOf("credit", "loan") }
-    val assets = accounts.filter { it.type !in setOf("credit", "loan") }
+    val liabilities = accounts.filter { it.isLiabilityType }
+    val assets = accounts.filter { !it.isLiabilityType }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -163,7 +163,8 @@ fun AccountsScreen(
 
 @Composable
 private fun AccountCard(acc: AccountDto) {
-    val isLiability = acc.type in setOf("credit", "loan")
+    val isLiability = acc.isLiabilityType
+    val creditLimit = acc.creditLimit ?: 0L
     HomeCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -188,14 +189,14 @@ private fun AccountCard(acc: AccountDto) {
                 color = if (acc.balanceCents < 0L) expenseColor() else MaterialTheme.colorScheme.onSurface
             )
         }
-        if (isLiability && acc.creditLimit > 0L) {
-            val used = if (acc.balanceCents < 0L) abs(acc.balanceCents) else 0L
-            val ratio = (used.toFloat() / acc.creditLimit).coerceIn(0f, 1f)
+        if (isLiability && creditLimit > 0L) {
+            val used = acc.usedCents ?: if (acc.balanceCents < 0L) abs(acc.balanceCents) else 0L
+            val ratio = (used.toFloat() / creditLimit).coerceIn(0f, 1f)
             Spacer(Modifier.height(10.dp))
             LinearProgressIndicator(progress = { ratio }, modifier = Modifier.fillMaxWidth().height(5.dp))
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "已用 ${formatMoney(used, acc.currency)} / 额度 ${formatMoney(acc.creditLimit, acc.currency)}",
+                text = "已用 ${formatMoney(used, acc.currency)} / 额度 ${formatMoney(creditLimit, acc.currency)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -214,7 +215,7 @@ private fun CreateAccountDialog(
     var balance by remember { mutableStateOf("0") }
     var creditLimit by remember { mutableStateOf("0") }
 
-    val isLiability = type in setOf("credit", "loan")
+    val isLiability = type in setOf("credit", "credit_line", "loan")
 
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -48,8 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.homeledger.android.AppContainer
+import com.homeledger.android.core.network.AccountsResponse
 import com.homeledger.android.core.network.BudgetDto
-import com.homeledger.android.core.network.CashflowResponse
 import com.homeledger.android.core.network.LedgerDto
 import com.homeledger.android.core.network.SummaryResponse
 import com.homeledger.android.core.network.TransactionDto
@@ -75,8 +75,8 @@ fun HomeScreen(
     val pendingCapturesCount by container.db.pendingCaptureDao().observePendingCount().collectAsState(initial = 0)
     val pendingSyncCount by container.db.syncQueueDao().observePendingCount().collectAsState(initial = 0)
 
+    var accountsResp by remember { mutableStateOf<AccountsResponse?>(null) }
     var summary by remember { mutableStateOf<SummaryResponse?>(null) }
-    var cashflow by remember { mutableStateOf<CashflowResponse?>(null) }
     var budgets by remember { mutableStateOf<List<BudgetDto>>(emptyList()) }
     var recentTxns by remember { mutableStateOf<List<TransactionDto>>(emptyList()) }
     var ledgers by remember { mutableStateOf<List<LedgerDto>>(emptyList()) }
@@ -88,20 +88,24 @@ fun HomeScreen(
             loading = true
             errorMsg = null
             try {
-                val month = YearMonth.now().toString()
-                val sDeferred = async { container.client.api.summary(month) }
-                val cDeferred = async { runCatching { container.client.api.cashflow() }.getOrNull() }
+                val ym = YearMonth.now()
+                val fromDate = ym.atDay(1).toString()
+                val toDate = ym.atEndOfMonth().toString()
+                val monthStr = ym.toString()
+
+                val accDeferred = async { container.client.api.accounts() }
+                val sumDeferred = async { container.client.api.summary(from = fromDate, to = toDate) }
+                val txnDeferred = async { runCatching { container.client.api.transactions(month = monthStr, pageSize = 6) }.getOrNull() }
                 val bDeferred = async { runCatching { container.client.api.budgets() }.getOrNull() }
-                val tDeferred = async { runCatching { container.client.api.transactions(month = month, pageSize = 6) }.getOrNull() }
                 val lDeferred = async { runCatching { container.client.api.ledgers() }.getOrNull() }
 
-                summary = sDeferred.await()
-                cashflow = cDeferred.await()
+                accountsResp = accDeferred.await()
+                summary = sumDeferred.await()
+                recentTxns = txnDeferred.await()?.items.orEmpty()
                 budgets = bDeferred.await()?.budgets.orEmpty().take(3)
-                recentTxns = tDeferred.await()?.rows.orEmpty()
                 ledgers = lDeferred.await()?.ledgers.orEmpty()
             } catch (e: Exception) {
-                errorMsg = e.message ?: "刷新失败"
+                errorMsg = container.client.extractErrorMessage(e)
             } finally {
                 loading = false
             }
@@ -113,7 +117,7 @@ fun HomeScreen(
     }
 
     val currentLedgerName = ledgers.firstOrNull { it.id == config?.currentLedgerId }?.name ?: "我的账本"
-    val currency = summary?.overview?.currency ?: "CNY"
+    val currency = accountsResp?.currency?.ifBlank { "CNY" } ?: "CNY"
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -151,7 +155,7 @@ fun HomeScreen(
                 item {
                     HomeCard {
                         Text(
-                            text = "离线或同步受限：$errorMsg（仍可离线记账，联网后自动补传）",
+                            text = "数据拉取异常：$errorMsg（仍可离线记账，联网后自动补传）",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -198,17 +202,16 @@ fun HomeScreen(
                 }
             }
 
-            // 净资产主卡片
+            // 净资产主卡片（来自 GET /api/open/accounts 顶层 net/assets/liabilities）
             item {
-                val overview = summary?.overview
                 HomeCard(
                     title = "净资产总览",
                     trailing = {
-                        StatusPill(text = if (loading) "同步中…" else (summary?.month ?: YearMonth.now().toString()))
+                        StatusPill(text = if (loading) "同步中…" else YearMonth.now().toString())
                     }
                 ) {
                     Text(
-                        text = formatMoney(overview?.net ?: 0L, currency),
+                        text = formatMoney(accountsResp?.net ?: 0L, currency),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -217,8 +220,8 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        MetricColumn("总资产", formatMoney(overview?.assets ?: 0L, currency), incomeColor())
-                        MetricColumn("总负债", formatMoney(overview?.liabilities ?: 0L, currency), expenseColor())
+                        MetricColumn("总资产", formatMoney(accountsResp?.assets ?: 0L, currency), incomeColor())
+                        MetricColumn("总负债", formatMoney(accountsResp?.liabilities ?: 0L, currency), expenseColor())
                     }
                     Spacer(Modifier.height(14.dp))
                     Row(
@@ -235,10 +238,12 @@ fun HomeScreen(
                 }
             }
 
-            // 双口径收支卡片（现金流口径 vs 消费口径）
+            // 双口径收支卡片（直接取 GET /api/open/summary 的 consumption 与 cashflow）
             item {
-                val consumption = summary?.summary
-                val cf = cashflow?.summary
+                val consumption = summary?.consumption
+                val cf = summary?.cashflow
+                val cfOutflow = cf?.let { if (it.outflow != 0L) it.outflow else it.expense } ?: 0L
+                val cfInflow = cf?.let { if (it.inflow != 0L) it.inflow else it.income } ?: 0L
                 HomeCard(title = "本月双口径收支") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -252,8 +257,8 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        MetricColumn("现金流 · 流出", formatMoney(cf?.outflow ?: 0L, currency), MaterialTheme.colorScheme.onSurface)
-                        MetricColumn("现金流 · 流入", formatMoney(cf?.inflow ?: 0L, currency), MaterialTheme.colorScheme.onSurface)
+                        MetricColumn("现金流 · 流出", formatMoney(cfOutflow, currency), MaterialTheme.colorScheme.onSurface)
+                        MetricColumn("现金流 · 流入", formatMoney(cfInflow, currency), MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
@@ -274,7 +279,7 @@ fun HomeScreen(
                 }
             }
 
-            // 预算进度概览
+            // 预算进度概览（ratio 为 0..100 百分比）
             if (budgets.isNotEmpty()) {
                 item {
                     HomeCard(
@@ -285,10 +290,9 @@ fun HomeScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             budgets.forEach { b ->
-                                val ratio = b.ratio.toFloat().coerceIn(0f, 1.2f)
                                 val barColor = when {
-                                    b.ratio >= 1.0 -> expenseColor()
-                                    b.ratio * 100 >= b.alertPct -> WarnAmber
+                                    b.ratio >= 100.0 -> expenseColor()
+                                    b.ratio >= b.alertPct -> WarnAmber
                                     else -> MaterialTheme.colorScheme.primary
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -298,13 +302,13 @@ fun HomeScreen(
                                     ) {
                                         Text(b.name, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
                                         Text(
-                                            "${formatMoney(b.used, currency)} / ${formatMoney(b.amountCents, currency)}",
+                                            "${formatMoney(b.used, currency)} / ${formatMoney(b.amountCents, currency)} (${b.ratio.toInt()}%)",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     LinearProgressIndicator(
-                                        progress = { ratio.coerceAtMost(1f) },
+                                        progress = { b.progressFraction },
                                         modifier = Modifier.fillMaxWidth().height(6.dp),
                                         color = barColor
                                     )
@@ -341,11 +345,11 @@ fun HomeScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = t.merchant?.takeIf { it.isNotBlank() }
-                                                ?: t.categoryName ?: t.typeLabel.ifBlank { t.type },
+                                                ?: t.displayCategory ?: t.typeLabel.ifBlank { t.type },
                                             fontWeight = FontWeight.Medium
                                         )
                                         Text(
-                                            text = "${t.txnDate} · ${t.accountName ?: "默认账户"}",
+                                            text = "${t.txnDate} · ${t.displayAccount}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

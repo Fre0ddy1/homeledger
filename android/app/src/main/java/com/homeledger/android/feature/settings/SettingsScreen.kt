@@ -47,6 +47,7 @@ import com.homeledger.android.core.network.LedgerDto
 import com.homeledger.android.core.prefs.AppConfig
 import com.homeledger.android.core.prefs.CaptureMode
 import com.homeledger.android.core.prefs.ThemeMode
+import com.homeledger.android.core.ui.components.AccountSelectorField
 import com.homeledger.android.core.ui.components.HomeCard
 import com.homeledger.android.core.ui.components.StatusPill
 import com.homeledger.android.core.ui.theme.incomeColor
@@ -163,23 +164,18 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(10.dp))
 
-                    if (accounts.isNotEmpty()) {
-                        Text("自动记账默认兜底账户", style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            accounts.forEach { acc ->
-                                FilterChip(
-                                    selected = config.defaultAccountId == acc.id,
-                                    onClick = { scope.launch { container.prefs.setDefaultAccountId(acc.id) } },
-                                    label = { Text(acc.name.take(10)) }
-                                )
+                    AccountSelectorField(
+                        label = "自动记账默认兜底账户（未识别具体银行卡时使用）",
+                        accounts = accounts,
+                        selectedAccountId = config.defaultAccountId.takeIf { it > 0L },
+                        onSelect = { acc -> scope.launch { container.prefs.setDefaultAccountId(acc.id) } },
+                        onRetryLoad = {
+                            scope.launch {
+                                accounts = runCatching { container.client.api.accounts().accounts.filter { !it.isArchived } }.getOrDefault(emptyList())
                             }
                         }
-                        Spacer(Modifier.height(10.dp))
-                    }
+                    )
+                    Spacer(Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

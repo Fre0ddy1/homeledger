@@ -89,15 +89,16 @@ fun FinanceScreen(
                             }
                             Text(formatMoney(debt, card.currency), fontWeight = FontWeight.Bold, color = expenseColor())
                         }
-                        if (card.creditLimit > 0L) {
+                        val limit = card.creditLimit ?: 0L
+                        if (limit > 0L) {
                             Spacer(Modifier.height(8.dp))
                             LinearProgressIndicator(
-                                progress = { (debt.toFloat() / card.creditLimit).coerceIn(0f, 1f) },
+                                progress = { (debt.toFloat() / limit).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().height(5.dp)
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "总额度 ${formatMoney(card.creditLimit, card.currency)}",
+                                text = "总额度 ${formatMoney(limit, card.currency)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

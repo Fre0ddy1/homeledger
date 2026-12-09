@@ -68,7 +68,9 @@ data class PeriodSummaryDto(
     val income: Long = 0,
     val expense: Long = 0,
     val net: Long = 0,
-    val count: Int = 0
+    val count: Int = 0,
+    val inflow: Long = 0,
+    val outflow: Long = 0
 )
 
 @Serializable
@@ -79,31 +81,39 @@ data class AccountDto(
     @SerialName("type_label") val typeLabel: String = "",
     val icon: String = "💳",
     @SerialName("logo_key") val logoKey: String? = null,
+    @SerialName("logo_name") val logoName: String? = null,
     val currency: String = "CNY",
     @SerialName("balance_cents") val balanceCents: Long = 0,
-    @SerialName("credit_limit") val creditLimit: Long = 0,
+    @SerialName("credit_limit") val creditLimit: Long? = null,
+    @SerialName("used_cents") val usedCents: Long? = null,
+    @SerialName("available_cents") val availableCents: Long? = null,
     @SerialName("billing_mode") val billingMode: String? = null,
     @SerialName("bill_day") val billDay: Int? = null,
     @SerialName("due_day") val dueDay: Int? = null,
     val institution: String? = null,
-    @SerialName("include_in_net") val includeInNet: Int = 1
-)
+    @SerialName("include_in_net") val includeInNet: Int = 1,
+    @SerialName("is_archived") val isArchived: Boolean = false
+) {
+    val isLiabilityType: Boolean
+        get() = type in setOf("credit", "credit_line", "loan")
+}
 
-@Serializable
-data class AccountOverviewDto(
-    val net: Long = 0,
-    val assets: Long = 0,
-    val liabilities: Long = 0,
-    val currency: String = "CNY",
-    val accounts: List<AccountDto> = emptyList()
-)
-
+/**
+ * 对应 GET /api/open/summary 真实返回：
+ * { ok, from, to, basis, income, expense, net, count, consumption: {...}, cashflow: {...} }
+ */
 @Serializable
 data class SummaryResponse(
     val ok: Boolean = false,
-    val month: String = "",
-    val summary: PeriodSummaryDto = PeriodSummaryDto(),
-    val overview: AccountOverviewDto = AccountOverviewDto()
+    val from: String = "",
+    val to: String = "",
+    val basis: String = "consumption",
+    val income: Long = 0,
+    val expense: Long = 0,
+    val net: Long = 0,
+    val count: Int = 0,
+    val consumption: PeriodSummaryDto = PeriodSummaryDto(),
+    val cashflow: PeriodSummaryDto = PeriodSummaryDto()
 )
 
 @Serializable
@@ -114,23 +124,31 @@ data class CashflowGroupDto(
     val color: String = "#0066cc"
 )
 
-@Serializable
-data class CashflowSummaryDto(
-    val outflow: Long = 0,
-    val inflow: Long = 0,
-    val net: Long = 0
-)
-
+/**
+ * 对应 GET /api/open/cashflow 真实返回：
+ * 顶层包含 income/expense/inflow/outflow/net 以及 outflow_groups/inflow_groups
+ */
 @Serializable
 data class CashflowResponse(
     val ok: Boolean = false,
     val from: String = "",
     val to: String = "",
-    val summary: CashflowSummaryDto = CashflowSummaryDto(),
+    val income: Long = 0,
+    val expense: Long = 0,
+    val inflow: Long = 0,
+    val outflow: Long = 0,
+    val net: Long = 0,
     @SerialName("outflow_groups") val outflowGroups: List<CashflowGroupDto> = emptyList(),
     @SerialName("inflow_groups") val inflowGroups: List<CashflowGroupDto> = emptyList()
-)
+) {
+    val effectiveOutflow: Long get() = if (outflow != 0L) outflow else expense
+    val effectiveInflow: Long get() = if (inflow != 0L) inflow else income
+}
 
+/**
+ * 兼容 GET /api/open/transactions（account/to_account/category）
+ * 与 GET /api/open/calendar（account_name/to_account_name/category_name）两种字段名。
+ */
 @Serializable
 data class TransactionDto(
     val id: Long = 0,
@@ -140,10 +158,12 @@ data class TransactionDto(
     @SerialName("amount_base_cents") val amountBaseCents: Long = 0,
     val currency: String = "CNY",
     @SerialName("account_id") val accountId: Long? = null,
+    val account: String? = null,
     @SerialName("account_name") val accountName: String? = null,
-    @SerialName("account_logo_key") val accountLogoKey: String? = null,
+    @SerialName("to_account") val toAccount: String? = null,
     @SerialName("to_account_name") val toAccountName: String? = null,
     @SerialName("category_id") val categoryId: Long? = null,
+    val category: String? = null,
     @SerialName("category_name") val categoryName: String? = null,
     @SerialName("category_icon") val categoryIcon: String? = null,
     @SerialName("txn_date") val txnDate: String = "",
@@ -153,16 +173,26 @@ data class TransactionDto(
     val status: String = "cleared",
     val source: String? = null,
     @SerialName("refunded_cents") val refundedCents: Long = 0
-)
+) {
+    val displayAccount: String get() = (account ?: accountName).orEmpty().ifBlank { "默认账户" }
+    val displayToAccount: String? get() = (toAccount ?: toAccountName)?.takeIf { it.isNotBlank() }
+    val displayCategory: String? get() = (category ?: categoryName)?.takeIf { it.isNotBlank() }
+}
 
+/**
+ * 对应 GET /api/open/transactions 真实返回：{ ok, total, page, pages, transactions: [...] }
+ */
 @Serializable
 data class TransactionsResponse(
     val ok: Boolean = false,
     val total: Int = 0,
     val page: Int = 1,
     val pages: Int = 1,
+    val transactions: List<TransactionDto> = emptyList(),
     val rows: List<TransactionDto> = emptyList()
-)
+) {
+    val items: List<TransactionDto> get() = transactions.ifEmpty { rows }
+}
 
 @Serializable
 data class CreateTxnRequest(
@@ -225,11 +255,17 @@ data class AiBillResponse(
     val error: String? = null
 )
 
+/**
+ * 对应 GET /api/open/accounts 真实返回：顶层包含 net/assets/liabilities/currency/accounts
+ */
 @Serializable
 data class AccountsResponse(
     val ok: Boolean = false,
-    val accounts: List<AccountDto> = emptyList(),
-    val overview: AccountOverviewDto? = null
+    val net: Long = 0,
+    val assets: Long = 0,
+    val liabilities: Long = 0,
+    val currency: String = "CNY",
+    val accounts: List<AccountDto> = emptyList()
 )
 
 @Serializable
@@ -252,7 +288,9 @@ data class CategoryDto(
     val color: String = "#0066cc",
     @SerialName("parent_id") val parentId: Long? = null,
     val path: String? = null
-)
+) {
+    val displayName: String get() = path?.takeIf { it.isNotBlank() } ?: name
+}
 
 @Serializable
 data class CategoriesResponse(
@@ -260,6 +298,9 @@ data class CategoriesResponse(
     val categories: List<CategoryDto> = emptyList()
 )
 
+/**
+ * 注意：后端 GET /api/open/budgets 返回的 ratio 为百分比（0..100+），不是 0..1。
+ */
 @Serializable
 data class BudgetDto(
     val id: Long = 0,
@@ -272,7 +313,9 @@ data class BudgetDto(
     val ratio: Double = 0.0,
     @SerialName("alert_pct") val alertPct: Int = 80,
     @SerialName("is_active") val isActive: Int = 1
-)
+) {
+    val progressFraction: Float get() = (ratio / 100.0).toFloat().coerceIn(0f, 1f)
+}
 
 @Serializable
 data class BudgetsResponse(
@@ -310,12 +353,20 @@ data class SubscriptionDto(
     @SerialName("next_charge_at") val nextChargeAt: String = ""
 )
 
+/**
+ * 对应 GET /api/open/subscriptions 真实返回：{ ok, monthly_total, annual_total, subscriptions: [...] }
+ */
 @Serializable
 data class SubscriptionsResponse(
     val ok: Boolean = false,
+    val subscriptions: List<SubscriptionDto> = emptyList(),
     val items: List<SubscriptionDto> = emptyList(),
+    @SerialName("monthly_total") val monthlyTotal: Long = 0,
     @SerialName("monthly_total_cents") val monthlyTotalCents: Long = 0
-)
+) {
+    val list: List<SubscriptionDto> get() = subscriptions.ifEmpty { items }
+    val effectiveMonthlyTotal: Long get() = if (monthlyTotal != 0L) monthlyTotal else monthlyTotalCents
+}
 
 @Serializable
 data class HoldingDto(
@@ -323,6 +374,7 @@ data class HoldingDto(
     val code: String = "",
     val name: String = "",
     val market: String = "cn_fund",
+    @SerialName("market_label") val marketLabel: String? = null,
     @SerialName("account_name") val accountName: String = "",
     val shares: Double = 0.0,
     @SerialName("cost_cents") val costCents: Long = 0,
@@ -337,8 +389,11 @@ data class InvestmentSummaryDto(
     @SerialName("market_value_base_cents") val marketValueBaseCents: Long = 0,
     @SerialName("cost_base_cents") val costBaseCents: Long = 0,
     @SerialName("total_pnl_base_cents") val totalPnlBaseCents: Long = 0,
+    @SerialName("day_pnl_base_cents") val dayPnlBaseCents: Long = 0,
     @SerialName("last_pnl_base_cents") val lastPnlBaseCents: Long = 0
-)
+) {
+    val effectiveDayPnlCents: Long get() = if (dayPnlBaseCents != 0L) dayPnlBaseCents else lastPnlBaseCents
+}
 
 @Serializable
 data class InvestmentsResponse(
@@ -423,8 +478,11 @@ data class ReportCategoryDto(
     val icon: String = "🏷️",
     val color: String = "#0066cc",
     val total: Long = 0,
-    val cnt: Int = 0
-)
+    val cnt: Int = 0,
+    val count: Int = 0
+) {
+    val effectiveCount: Int get() = if (cnt > 0) cnt else count
+}
 
 @Serializable
 data class ReportCategoriesResponse(

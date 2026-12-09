@@ -207,9 +207,9 @@ fun CalendarScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(t.merchant?.takeIf { it.isNotBlank() } ?: t.categoryName ?: t.typeLabel, fontWeight = FontWeight.Medium)
+                                Text(t.merchant?.takeIf { it.isNotBlank() } ?: t.displayCategory ?: t.typeLabel, fontWeight = FontWeight.Medium)
                                 Text(
-                                    "${t.txnTime.orEmpty()} · ${t.accountName ?: ""}",
+                                    "${t.txnTime.orEmpty()} · ${t.displayAccount}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

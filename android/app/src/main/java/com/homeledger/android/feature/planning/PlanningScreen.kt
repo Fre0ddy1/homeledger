@@ -66,8 +66,8 @@ fun PlanningScreen(
             budgets = bDef.await()
             goals = gDef.await()
             val subResp = sDef.await()
-            subs = subResp?.items.orEmpty()
-            monthlySubTotal = subResp?.monthlyTotalCents ?: 0L
+            subs = subResp?.list.orEmpty()
+            monthlySubTotal = subResp?.effectiveMonthlyTotal ?: 0L
         }
     }
 
@@ -100,18 +100,18 @@ fun PlanningScreen(
                     } else {
                         items(budgets, key = { it.id }) { b ->
                             val color = when {
-                                b.ratio >= 1.0 -> expenseColor()
-                                b.ratio * 100 >= b.alertPct -> WarnAmber
+                                b.ratio >= 100.0 -> expenseColor()
+                                b.ratio >= b.alertPct -> WarnAmber
                                 else -> MaterialTheme.colorScheme.primary
                             }
                             HomeCard {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(b.name, fontWeight = FontWeight.SemiBold)
-                                    StatusPill(text = "${(b.ratio * 100).toInt()}%")
+                                    StatusPill(text = "${b.ratio.toInt()}%")
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 LinearProgressIndicator(
-                                    progress = { b.ratio.toFloat().coerceIn(0f, 1f) },
+                                    progress = { b.progressFraction },
                                     modifier = Modifier.fillMaxWidth().height(6.dp),
                                     color = color
                                 )

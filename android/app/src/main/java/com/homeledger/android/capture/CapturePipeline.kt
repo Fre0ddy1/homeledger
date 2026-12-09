@@ -17,6 +17,7 @@ import com.homeledger.android.core.db.DedupFingerprintEntity
 import com.homeledger.android.core.db.HomeLedgerDatabase
 import com.homeledger.android.core.db.PendingCaptureEntity
 import com.homeledger.android.core.db.SyncQueueEntity
+import com.homeledger.android.core.network.AccountDto
 import com.homeledger.android.core.network.AiBillRequest
 import com.homeledger.android.core.network.CreateTxnRequest
 import com.homeledger.android.core.network.DualUrlClient
@@ -24,6 +25,16 @@ import com.homeledger.android.core.prefs.AppPrefs
 import com.homeledger.android.core.ui.components.formatMoney
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
+import retrofit2.HttpException
+import java.io.IOException
+
+data class ApproveResult(
+    val success: Boolean,
+    val remoteTxnId: Long? = null,
+    val queuedOffline: Boolean = false,
+    val needsAccount: Boolean = false,
+    val message: String
+)
 
 /**
  * 端到端自动记账编排管线（供通知监听服务、可选无障碍服务和内置模拟测试台共同调用）。
@@ -41,6 +52,42 @@ class CapturePipeline(
         const val ACTION_DISMISS_PENDING = "com.homeledger.android.ACTION_DISMISS_PENDING"
         const val EXTRA_CAPTURE_ID = "capture_id"
         const val EXTRA_NOTIF_ID = "notif_id"
+
+        /**
+         * 根据通知提取的账户提示（如「招商银行(8812)」「支付宝花呗」「微信零钱」）匹配用户真实账户。
+         */
+        fun matchAccountByHint(hint: String, accounts: List<AccountDto>): Long? {
+            if (hint.isBlank() || accounts.isEmpty()) return null
+            val active = accounts.filter { !it.isArchived }
+            val normalized = hint.trim().lowercase()
+            // 1. 精确包含或被包含（如「花呗」命中「支付宝花呗」）
+            active.firstOrNull {
+                val n = it.name.trim().lowercase()
+                n == normalized || n.contains(normalized) || normalized.contains(n)
+            }?.let { return it.id }
+
+            // 2. 尾号 4 位数字匹配（如 8812）
+            val tail = Regex("(\\d{4})").find(normalized)?.groupValues?.get(1)
+            if (tail != null) {
+                active.firstOrNull { it.name.contains(tail) }?.let { return it.id }
+            }
+
+            // 3. 机构关键词匹配（如 招商/招行、工商/工行、支付宝、微信、白条、花呗）
+            val keywords = listOf(
+                "花呗", "白条", "分付", "零钱通", "零钱", "余额宝", "支付宝", "微信", "云闪付",
+                "招商", "招行", "工商", "工行", "建设", "建行", "农业", "农行", "中国银行", "交通",
+                "邮储", "中信", "光大", "浦发", "广发", "兴业", "平安", "民生"
+            )
+            val hitKey = keywords.firstOrNull { normalized.contains(it) }
+            if (hitKey != null) {
+                active.firstOrNull {
+                    it.name.contains(hitKey, ignoreCase = true) ||
+                        (it.logoName ?: "").contains(hitKey, ignoreCase = true) ||
+                        (it.institution ?: "").contains(hitKey, ignoreCase = true)
+                }?.let { return it.id }
+            }
+            return null
+        }
     }
 
     fun ensureNotificationChannel() {
@@ -93,8 +140,19 @@ class CapturePipeline(
         )
         if (dedup.decision == DedupDecision.EXACT_SAME_NOTIFICATION) return null
 
-        // 2. 混合解析：若开启后端 AI 且需要智能分类/账户匹配，则限时 3 秒调 /api/open/ai/bill (confirm=false)
-        var resolvedAccountId: Long? = config.defaultAccountId.takeIf { it > 0L }
+        // 2. 尝试匹配真实账户（先按通知账户提示智能匹配，再回退用户设置的默认兜底账户）
+        var resolvedAccountId: Long? = null
+        if (config.hasServerUrl && prefs.getToken().isNotBlank()) {
+            val remoteAccounts = withTimeoutOrNull(2_000L) {
+                runCatching { client.api.accounts().accounts }.getOrNull()
+            }.orEmpty()
+            resolvedAccountId = matchAccountByHint(parsedLocal.accountHint, remoteAccounts)
+        }
+        if (resolvedAccountId == null && config.defaultAccountId > 0L) {
+            resolvedAccountId = config.defaultAccountId
+        }
+
+        // 3. 混合解析：若开启后端 AI 且需要智能分类/账户匹配，则限时 3 秒调 /api/open/ai/bill (confirm=false)
         var resolvedCategoryId: Long? = null
         var resolvedCategoryName: String? = parsedLocal.categoryHint
         var resolvedMerchant = parsedLocal.merchant
@@ -134,7 +192,7 @@ class CapturePipeline(
 
         val dedupKey = MultiChannelDedupEngine.buildClientDedupKey(ledgerId, enriched, dedup.rawHash)
         val initialStatus = when (decision.outcome) {
-            RouteOutcome.AUTO_POST -> "AUTO_POSTED"
+            RouteOutcome.AUTO_POST -> "QUEUED_SYNC"
             RouteOutcome.MERGED_DUPLICATE -> "MERGED_DUPLICATE"
             else -> "PENDING"
         }
@@ -178,11 +236,12 @@ class CapturePipeline(
         )
         db.dedupFingerprintDao().pruneOlderThan(timestampMs - 300_000L)
 
-        val saved = db.pendingCaptureDao().getById(captureId) ?: return null
+        var saved = db.pendingCaptureDao().getById(captureId) ?: return null
         when (decision.outcome) {
             RouteOutcome.AUTO_POST -> {
-                enqueueCreateTransaction(saved)
-                postResultNotification(saved, isAutoPosted = true)
+                val res = submitCaptureNowOrQueue(saved, targetStatusOnSuccess = "AUTO_POSTED")
+                saved = db.pendingCaptureDao().getById(captureId) ?: saved
+                postResultNotification(saved, isAutoPosted = res.success || res.queuedOffline)
             }
             RouteOutcome.PENDING_INBOX -> {
                 postResultNotification(saved, isAutoPosted = false)
@@ -192,11 +251,51 @@ class CapturePipeline(
         return saved
     }
 
-    suspend fun approvePendingCapture(captureId: Long) {
-        val item = db.pendingCaptureDao().getById(captureId) ?: return
-        if (item.status != "PENDING") return
-        db.pendingCaptureDao().updateStatus(captureId, "APPROVED", item.remoteTxnId)
-        enqueueCreateTransaction(item.copy(status = "APPROVED"))
+    /**
+     * 一键确认入账：
+     * 1. 若缺少账户，先尝试自动匹配账户或兜底默认账户；仍无账户则提示用户点「编辑」指定账户，绝不静默丢单；
+     * 2. 立即直连服务端 POST /api/open/transactions；
+     * 3. 服务端返回 4xx 校验错误时保留 PENDING 状态并把真实错误展示给用户；
+     * 4. 仅在真正断网时写入离线队列并标记 QUEUED_SYNC（待联网补传）。
+     */
+    suspend fun approvePendingCapture(captureId: Long): ApproveResult {
+        val item = db.pendingCaptureDao().getById(captureId)
+            ?: return ApproveResult(false, message = "记录不存在")
+        if (item.status == "APPROVED" && item.remoteTxnId != null) {
+            return ApproveResult(true, remoteTxnId = item.remoteTxnId, message = "该笔交易已入账（#${item.remoteTxnId}）")
+        }
+
+        var accountId = item.accountId
+        if (accountId == null || accountId <= 0L) {
+            val cfg = prefs.currentConfig()
+            val remoteAccounts = runCatching { client.api.accounts().accounts }.getOrDefault(emptyList())
+            accountId = matchAccountByHint(item.accountHint, remoteAccounts)
+                ?: cfg.defaultAccountId.takeIf { it > 0L }
+                ?: remoteAccounts.firstOrNull { !it.isArchived }?.id
+            if (accountId != null && accountId > 0L) {
+                db.pendingCaptureDao().updateEdited(
+                    id = item.id,
+                    type = item.txnType,
+                    amountCents = item.amountCents,
+                    merchant = item.merchant,
+                    accountId = accountId,
+                    categoryId = item.categoryId,
+                    note = item.note,
+                    status = item.status
+                )
+            }
+        }
+
+        if (accountId == null || accountId <= 0L) {
+            return ApproveResult(
+                success = false,
+                needsAccount = true,
+                message = "该笔通知尚未指定账户，请点击「编辑」选择入账账户后再确认"
+            )
+        }
+
+        val ready = db.pendingCaptureDao().getById(captureId) ?: item.copy(accountId = accountId)
+        return submitCaptureNowOrQueue(ready, targetStatusOnSuccess = "APPROVED")
     }
 
     suspend fun approveEditedCapture(
@@ -205,10 +304,16 @@ class CapturePipeline(
         amountCents: Long,
         merchant: String,
         accountId: Long?,
+        toAccountId: Long? = null,
         categoryId: Long?,
         note: String
-    ) {
-        val item = db.pendingCaptureDao().getById(captureId) ?: return
+    ): ApproveResult {
+        if (accountId == null || accountId <= 0L) {
+            return ApproveResult(false, needsAccount = true, message = "请先选择入账账户")
+        }
+        if (type == "transfer" && (toAccountId == null || toAccountId <= 0L || toAccountId == accountId)) {
+            return ApproveResult(false, message = "转账/还款需要选择不同的转入账户")
+        }
         db.pendingCaptureDao().updateEdited(
             id = captureId,
             type = type,
@@ -217,54 +322,25 @@ class CapturePipeline(
             accountId = accountId,
             categoryId = categoryId,
             note = note,
-            status = "APPROVED"
+            status = "PENDING"
         )
-        val updated = db.pendingCaptureDao().getById(captureId) ?: return
-        enqueueCreateTransaction(updated)
+        val updated = db.pendingCaptureDao().getById(captureId)
+            ?: return ApproveResult(false, message = "记录不存在")
+        return submitCaptureNowOrQueue(updated, targetStatusOnSuccess = "APPROVED", toAccountId = toAccountId)
     }
 
-    suspend fun enqueueManualTransaction(ledgerId: Long, req: CreateTxnRequest) {
-        val dedupKey = req.clientDedupKey ?: "man_${ledgerId}_${System.currentTimeMillis()}"
-        val payload = req.copy(clientDedupKey = dedupKey)
-        db.syncQueueDao().enqueue(
-            SyncQueueEntity(
-                ledgerId = ledgerId,
-                clientDedupKey = dedupKey,
-                actionType = "CREATE_TXN",
-                payloadJson = client.json.encodeToString(payload),
-                captureId = null
-            )
-        )
-        SyncQueueWorker.enqueue(context)
-    }
-
-    suspend fun dismissPendingCapture(captureId: Long) {
-        db.pendingCaptureDao().updateStatus(captureId, "DISMISSED", null)
-    }
-
-    suspend fun undoAutoPostedCapture(captureId: Long) {
-        val item = db.pendingCaptureDao().getById(captureId) ?: return
-        db.pendingCaptureDao().updateStatus(captureId, "UNDONE", item.remoteTxnId)
-        val remoteId = item.remoteTxnId ?: return
-        db.syncQueueDao().enqueue(
-            SyncQueueEntity(
-                ledgerId = item.ledgerId,
-                clientDedupKey = "undo_${item.dedupKey}",
-                actionType = "DELETE_TXN",
-                payloadJson = remoteId.toString(),
-                captureId = item.id
-            )
-        )
-        SyncQueueWorker.enqueue(context)
-    }
-
-    suspend fun enqueueCreateTransaction(item: PendingCaptureEntity) {
+    private suspend fun submitCaptureNowOrQueue(
+        item: PendingCaptureEntity,
+        targetStatusOnSuccess: String,
+        toAccountId: Long? = null
+    ): ApproveResult {
         val req = CreateTxnRequest(
             type = item.txnType,
             amountCents = item.amountCents,
             currency = item.currency,
             accountId = item.accountId,
-            categoryId = item.categoryId,
+            toAccountId = if (item.txnType == "transfer") toAccountId else null,
+            categoryId = if (item.txnType == "expense" || item.txnType == "income") item.categoryId else null,
             txnDate = item.txnDate,
             txnTime = item.txnTime,
             merchant = item.merchant,
@@ -272,16 +348,93 @@ class CapturePipeline(
             source = "android_auto",
             clientDedupKey = item.dedupKey
         )
+
+        return try {
+            val resp = client.api.createTransaction(req)
+            if (resp.ok && resp.id > 0L) {
+                db.pendingCaptureDao().updateStatus(item.id, targetStatusOnSuccess, resp.id)
+                val suffix = if (resp.deduplicated) "（幂等复用 #${resp.id}）" else "（#${resp.id}）"
+                ApproveResult(
+                    success = true,
+                    remoteTxnId = resp.id,
+                    message = "已实时入账到家账簿$suffix"
+                )
+            } else {
+                val err = resp.error ?: "服务端未返回有效交易编号"
+                db.pendingCaptureDao().updateStatusAndReason(item.id, "PENDING", "入账被拒绝：$err")
+                ApproveResult(success = false, message = "入账失败：$err")
+            }
+        } catch (http: HttpException) {
+            val err = client.extractErrorMessage(http)
+            db.pendingCaptureDao().updateStatusAndReason(item.id, "PENDING", "入账失败：$err")
+            ApproveResult(success = false, message = "服务端拒绝入账：$err")
+        } catch (io: IOException) {
+            // 仅在真正断网/超时时进入离线队列并如实标为 QUEUED_SYNC
+            db.pendingCaptureDao().updateStatusAndReason(item.id, "QUEUED_SYNC", "离线待同步：${io.message ?: "网络不可达"}")
+            enqueueCreateTransactionRequest(item.ledgerId, item.id, req)
+            ApproveResult(
+                success = false,
+                queuedOffline = true,
+                message = "当前网络不可达，已加入离线队列，联网后将自动补传"
+            )
+        } catch (e: Exception) {
+            val err = client.extractErrorMessage(e)
+            db.pendingCaptureDao().updateStatusAndReason(item.id, "PENDING", "入账异常：$err")
+            ApproveResult(success = false, message = "入账异常：$err")
+        }
+    }
+
+    suspend fun dismissPendingCapture(captureId: Long) {
+        db.pendingCaptureDao().updateStatus(captureId, "DISMISSED", null)
+    }
+
+    suspend fun undoAutoPostedCapture(captureId: Long): ApproveResult {
+        val item = db.pendingCaptureDao().getById(captureId)
+            ?: return ApproveResult(false, message = "记录不存在")
+        val remoteId = item.remoteTxnId
+        if (remoteId == null || remoteId <= 0L) {
+            db.pendingCaptureDao().updateStatus(captureId, "UNDONE", null)
+            return ApproveResult(true, message = "已撤销本地待同步记录")
+        }
+        return try {
+            client.api.deleteTransaction(remoteId)
+            db.pendingCaptureDao().updateStatus(captureId, "UNDONE", remoteId)
+            ApproveResult(true, remoteTxnId = remoteId, message = "已从服务器撤销交易 #$remoteId")
+        } catch (io: IOException) {
+            db.pendingCaptureDao().updateStatus(captureId, "UNDONE", remoteId)
+            db.syncQueueDao().enqueue(
+                SyncQueueEntity(
+                    ledgerId = item.ledgerId,
+                    clientDedupKey = "undo_${item.dedupKey}",
+                    actionType = "DELETE_TXN",
+                    payloadJson = remoteId.toString(),
+                    captureId = item.id
+                )
+            )
+            SyncQueueWorker.enqueue(context)
+            ApproveResult(false, queuedOffline = true, message = "网络断开，撤销请求已排队等待补传")
+        } catch (e: Exception) {
+            ApproveResult(false, message = "撤销失败：${client.extractErrorMessage(e)}")
+        }
+    }
+
+    private suspend fun enqueueCreateTransactionRequest(ledgerId: Long, captureId: Long?, req: CreateTxnRequest) {
+        val key = req.clientDedupKey ?: "and_${ledgerId}_${System.currentTimeMillis()}"
         db.syncQueueDao().enqueue(
             SyncQueueEntity(
-                ledgerId = item.ledgerId,
-                clientDedupKey = item.dedupKey,
+                ledgerId = ledgerId,
+                clientDedupKey = key,
                 actionType = "CREATE_TXN",
-                payloadJson = client.json.encodeToString(req),
-                captureId = item.id
+                payloadJson = client.json.encodeToString(req.copy(clientDedupKey = key)),
+                captureId = captureId
             )
         )
         SyncQueueWorker.enqueue(context)
+    }
+
+    suspend fun enqueueManualTransaction(ledgerId: Long, req: CreateTxnRequest) {
+        val dedupKey = req.clientDedupKey ?: "man_${ledgerId}_${System.currentTimeMillis()}"
+        enqueueCreateTransactionRequest(ledgerId, null, req.copy(clientDedupKey = dedupKey))
     }
 
     private fun postResultNotification(item: PendingCaptureEntity, isAutoPosted: Boolean) {

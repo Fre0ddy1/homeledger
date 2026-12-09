@@ -8,6 +8,7 @@ import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.io.IOException
@@ -16,6 +17,7 @@ import java.util.concurrent.TimeUnit
 /**
  * 双地址自动切换 + Bearer/X-Ledger-Id 鉴权网络客户端：
  * - Wi-Fi 或配置了内网地址时先快速探测内网（短超时），失败自动无感切换公网 HTTPS；
+ * - 完整保留反向代理子路径前缀（如 https://host/homeledger）；
  * - 缓存最近一次可用地址 60 秒，避免重复超时等待。
  */
 class DualUrlClient(private val prefs: AppPrefs) {
@@ -39,6 +41,18 @@ class DualUrlClient(private val prefs: AppPrefs) {
         activeCheckedAtMs = 0L
     }
 
+    fun extractErrorMessage(t: Throwable): String {
+        if (t is HttpException) {
+            val raw = runCatching { t.response()?.errorBody()?.string() }.getOrNull().orEmpty()
+            if (raw.isNotBlank()) {
+                val parsed = runCatching { json.decodeFromString(SimpleOkResponse.serializer(), raw) }.getOrNull()
+                if (!parsed?.error.isNullOrBlank()) return parsed!!.error!!
+            }
+            return "服务器返回 HTTP ${t.code()}"
+        }
+        return t.message?.takeIf { it.isNotBlank() } ?: "网络连接失败"
+    }
+
     private val routingInterceptor = Interceptor { chain ->
         val config = runBlocking { prefs.currentConfig() }
         val token = prefs.getToken()
@@ -60,10 +74,15 @@ class DualUrlClient(private val prefs: AppPrefs) {
 
         for ((index, base) in candidates.withIndex()) {
             val parsedBase = base.toHttpUrlOrNull() ?: continue
+            val basePrefix = parsedBase.encodedPath.trimEnd('/')
+            val relPath = orig.url.encodedPath.trimStart('/')
+            val mergedPath = if (basePrefix.isEmpty()) "/$relPath" else "$basePrefix/$relPath"
+
             val newUrl = orig.url.newBuilder()
                 .scheme(parsedBase.scheme)
                 .host(parsedBase.host)
                 .port(parsedBase.port)
+                .encodedPath(mergedPath)
                 .build()
 
             val reqBuilder = orig.newBuilder().url(newUrl)
@@ -76,8 +95,8 @@ class DualUrlClient(private val prefs: AppPrefs) {
 
             val isFirstOfMultiple = index == 0 && candidates.size > 1
             val callChain = if (isFirstOfMultiple) {
-                chain.withConnectTimeout(1800, TimeUnit.MILLISECONDS)
-                    .withReadTimeout(3500, TimeUnit.MILLISECONDS)
+                chain.withConnectTimeout(2000, TimeUnit.MILLISECONDS)
+                    .withReadTimeout(4000, TimeUnit.MILLISECONDS)
             } else {
                 chain
             }

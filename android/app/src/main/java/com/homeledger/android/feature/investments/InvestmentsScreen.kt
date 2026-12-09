@@ -123,7 +123,7 @@ fun InvestmentsScreen(
                             )
                         }
                         Column {
-                            val dayPnl = sum?.lastPnlBaseCents ?: 0L
+                            val dayPnl = sum?.effectiveDayPnlCents ?: 0L
                             Text("最新日盈亏", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 formatSignedMoney(dayPnl),

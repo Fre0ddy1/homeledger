@@ -21,7 +21,10 @@ interface HomeLedgerApi {
     suspend fun ledgers(): LedgersResponse
 
     @GET("api/open/summary")
-    suspend fun summary(@Query("month") month: String? = null): SummaryResponse
+    suspend fun summary(
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null
+    ): SummaryResponse
 
     @GET("api/open/cashflow")
     suspend fun cashflow(
@@ -33,6 +36,7 @@ interface HomeLedgerApi {
     suspend fun transactions(
         @Query("q") q: String? = null,
         @Query("kind") kind: String? = null,
+        @Query("type") type: String? = null,
         @Query("month") month: String? = null,
         @Query("account_id") accountId: Long? = null,
         @Query("page") page: Int = 1,
@@ -93,7 +97,8 @@ interface HomeLedgerApi {
     @GET("api/open/reports/categories")
     suspend fun reportCategories(
         @Query("kind") kind: String = "expense",
-        @Query("month") month: String? = null
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null
     ): ReportCategoriesResponse
 
     @GET("api/open/reports/trend")
