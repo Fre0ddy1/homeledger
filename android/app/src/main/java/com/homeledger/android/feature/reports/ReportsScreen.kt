@@ -11,8 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,6 +24,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,32 +46,47 @@ import com.homeledger.android.core.ui.components.formatMoney
 import com.homeledger.android.core.ui.theme.expenseColor
 import com.homeledger.android.core.ui.theme.incomeColor
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReportsScreen(container: AppContainer) {
+fun ReportsScreen(
+    container: AppContainer,
+    refreshTick: Int = 0
+) {
     val scope = rememberCoroutineScope()
+    val config by container.prefs.configFlow.collectAsState(initial = null)
     var basis by remember { mutableStateOf("consumption") } // consumption / cashflow
     var kind by remember { mutableStateOf("expense") }
     var trend by remember { mutableStateOf<List<TrendPointDto>>(emptyList()) }
     var categories by remember { mutableStateOf<List<ReportCategoryDto>>(emptyList()) }
     var cashflow by remember { mutableStateOf<CashflowResponse?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(kind) {
+    fun load() {
         scope.launch {
-            val ym = YearMonth.now()
-            val fromDate = ym.atDay(1).toString()
-            val toDate = ym.atEndOfMonth().toString()
-            val tDef = async { runCatching { container.client.api.reportTrend(6).trend }.getOrDefault(emptyList()) }
-            val cDef = async { runCatching { container.client.api.reportCategories(kind, fromDate, toDate).categories }.getOrDefault(emptyList()) }
-            val cfDef = async { runCatching { container.client.api.cashflow(fromDate, toDate) }.getOrNull() }
-            trend = tDef.await()
-            categories = cDef.await()
-            cashflow = cfDef.await()
+            errorMsg = null
+            try {
+                val ym = YearMonth.now()
+                val fromDate = ym.atDay(1).toString()
+                val toDate = ym.atEndOfMonth().toString()
+                coroutineScope {
+                    val tDef = async { container.client.api.reportTrend(6).trend }
+                    val cDef = async { container.client.api.reportCategories(kind, fromDate, toDate).categories }
+                    val cfDef = async { container.client.api.cashflow(fromDate, toDate) }
+                    trend = tDef.await()
+                    categories = cDef.await()
+                    cashflow = cfDef.await()
+                }
+            } catch (e: Exception) {
+                errorMsg = container.client.extractErrorMessage(e)
+            }
         }
     }
+
+    LaunchedEffect(kind, config?.currentLedgerId, refreshTick) { load() }
 
     val expColor = expenseColor()
     val incColor = incomeColor()
@@ -74,6 +94,9 @@ fun ReportsScreen(container: AppContainer) {
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("统计报表", fontWeight = FontWeight.Bold) },
+            actions = {
+                IconButton(onClick = { load() }) { Icon(Icons.Rounded.Refresh, contentDescription = "刷新") }
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
         )
 
@@ -82,6 +105,13 @@ fun ReportsScreen(container: AppContainer) {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (!errorMsg.isNullOrBlank()) {
+                item {
+                    HomeCard {
+                        Text("报表加载失败：$errorMsg", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(

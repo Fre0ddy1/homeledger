@@ -89,7 +89,7 @@ class DualUrlClient(private val prefs: AppPrefs) {
             if (token.isNotBlank() && !orig.url.encodedPath.endsWith("/auth/login")) {
                 reqBuilder.header("Authorization", "Bearer $token")
             }
-            if (config.tokenScope == "mobile" && config.currentLedgerId > 0L) {
+            if (config.tokenScope == "mobile" && config.currentLedgerId > 0L && orig.header("X-Ledger-Id").isNullOrBlank()) {
                 reqBuilder.header("X-Ledger-Id", config.currentLedgerId.toString())
             }
 

@@ -232,7 +232,7 @@ fun LoginScreen(
                                     }
                                 }
                             } catch (e: Exception) {
-                                errorMsg = "连接失败：${e.message ?: "请检查网络与服务器地址"}"
+                                errorMsg = container.client.extractErrorMessage(e)
                             } finally {
                                 loading = false
                             }

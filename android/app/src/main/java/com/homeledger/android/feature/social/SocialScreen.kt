@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -41,6 +42,7 @@ import com.homeledger.android.core.ui.components.formatMoney
 import com.homeledger.android.core.ui.theme.expenseColor
 import com.homeledger.android.core.ui.theme.incomeColor
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -53,21 +55,34 @@ fun SocialScreen(
     var tab by remember { mutableStateOf("debts") } // debts / advances
     var debts by remember { mutableStateOf<List<DebtDto>>(emptyList()) }
     var advances by remember { mutableStateOf<List<AdvanceDto>>(emptyList()) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    fun load() {
         scope.launch {
-            val dDef = async { runCatching { container.client.api.debts().debts }.getOrDefault(emptyList()) }
-            val aDef = async { runCatching { container.client.api.advances().advances }.getOrDefault(emptyList()) }
-            debts = dDef.await()
-            advances = aDef.await()
+            errorMsg = null
+            try {
+                coroutineScope {
+                    val dDef = async { container.client.api.debts().debts }
+                    val aDef = async { container.client.api.advances().advances }
+                    debts = dDef.await()
+                    advances = aDef.await()
+                }
+            } catch (e: Exception) {
+                errorMsg = container.client.extractErrorMessage(e)
+            }
         }
     }
+
+    LaunchedEffect(Unit) { load() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("人情借贷与代付报销", fontWeight = FontWeight.Bold) },
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "返回") }
+            },
+            actions = {
+                IconButton(onClick = { load() }) { Icon(Icons.Rounded.Refresh, contentDescription = "刷新") }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
         )
@@ -77,6 +92,13 @@ fun SocialScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (!errorMsg.isNullOrBlank()) {
+                item {
+                    HomeCard {
+                        Text("往来数据加载失败：$errorMsg", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = tab == "debts", onClick = { tab = "debts" }, label = { Text("借入 / 借出 (${debts.size})") })

@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,8 +38,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.homeledger.android.AppContainer
 import com.homeledger.android.capture.RomKeepAliveHelper
 import com.homeledger.android.capture.SyncQueueWorker
@@ -80,17 +84,27 @@ fun SettingsScreen(
     onLoggedOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val config by container.prefs.configFlow.collectAsState(initial = AppConfig())
     val syncItems by container.db.syncQueueDao().observeAll().collectAsState(initial = emptyList())
     var ledgers by remember { mutableStateOf<List<LedgerDto>>(emptyList()) }
     var accounts by remember { mutableStateOf<List<AccountDto>>(emptyList()) }
     var keepAliveTick by remember { mutableStateOf(0) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) keepAliveTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val keepAlive = remember(keepAliveTick) { RomKeepAliveHelper.inspect(context) }
 
     LaunchedEffect(config.currentLedgerId) {
         ledgers = runCatching { container.client.api.ledgers().ledgers }.getOrDefault(emptyList())
-        accounts = runCatching { container.client.api.accounts().accounts }.getOrDefault(emptyList())
+        accounts = runCatching { container.client.api.accounts().accounts.filter { !it.isArchived } }.getOrDefault(emptyList())
     }
 
     Column(modifier = Modifier.fillMaxSize()) {

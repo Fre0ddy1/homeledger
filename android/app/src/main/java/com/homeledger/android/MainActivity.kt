@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -100,25 +102,31 @@ class MainActivity : ComponentActivity() {
 
         val container = (application as HomeLedgerApp).container
         setContent {
-            val config by container.prefs.configFlow.collectAsState(initial = AppConfig())
-            var loggedIn by remember { mutableStateOf(container.prefs.getToken().isNotBlank() && config.hasServerUrl) }
+            val config by container.prefs.configFlow.collectAsState(initial = null)
+            var manualLoggedOut by remember { mutableStateOf(false) }
 
-            val hasSession = container.prefs.getToken().isNotBlank() && config.hasServerUrl
-            LaunchedEffect(hasSession) {
-                loggedIn = hasSession
-            }
-
-            HomeLedgerTheme(themeMode = config.themeMode) {
-                if (!loggedIn) {
-                    LoginScreen(
-                        container = container,
-                        onLoggedIn = { loggedIn = true }
-                    )
+            val activeConfig = config
+            HomeLedgerTheme(themeMode = activeConfig?.themeMode ?: com.homeledger.android.core.prefs.ThemeMode.SYSTEM) {
+                if (activeConfig == null) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
                 } else {
-                    MainAppShell(
-                        container = container,
-                        onLoggedOut = { loggedIn = false }
-                    )
+                    val hasSession = !manualLoggedOut && container.prefs.getToken().isNotBlank() && activeConfig.hasServerUrl
+                    if (!hasSession) {
+                        LoginScreen(
+                            container = container,
+                            onLoggedIn = { manualLoggedOut = false }
+                        )
+                    } else {
+                        MainAppShell(
+                            container = container,
+                            onLoggedOut = { manualLoggedOut = true }
+                        )
+                    }
                 }
             }
         }
@@ -146,6 +154,7 @@ private fun MainAppShell(
     val pendingCount by container.db.pendingCaptureDao().observePendingCount().collectAsState(initial = 0)
 
     var showNewTxn by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -204,6 +213,7 @@ private fun MainAppShell(
             composable("home") {
                 HomeScreen(
                     container = container,
+                    refreshTick = refreshTick,
                     onOpenNewTxn = { showNewTxn = true },
                     onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } }
                 )
@@ -211,14 +221,21 @@ private fun MainAppShell(
             composable("transactions") {
                 TransactionsScreen(
                     container = container,
+                    refreshTick = refreshTick,
                     onOpenNewTxn = { showNewTxn = true }
                 )
             }
             composable("inbox") {
-                CaptureInboxScreen(container = container)
+                CaptureInboxScreen(
+                    container = container,
+                    onDataMutated = { refreshTick++ }
+                )
             }
             composable("reports") {
-                ReportsScreen(container = container)
+                ReportsScreen(
+                    container = container,
+                    refreshTick = refreshTick
+                )
             }
             composable("more") {
                 MoreHubScreen(
@@ -259,6 +276,7 @@ private fun MainAppShell(
             onDismiss = { showNewTxn = false },
             onSaved = { msg ->
                 showNewTxn = false
+                refreshTick++
                 scope.launch { snackbarHostState.showSnackbar(msg) }
             }
         )

@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -43,6 +44,7 @@ import com.homeledger.android.core.ui.theme.WarnAmber
 import com.homeledger.android.core.ui.theme.expenseColor
 import com.homeledger.android.core.ui.theme.incomeColor
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,25 +59,38 @@ fun PlanningScreen(
     var goals by remember { mutableStateOf<List<GoalDto>>(emptyList()) }
     var subs by remember { mutableStateOf<List<SubscriptionDto>>(emptyList()) }
     var monthlySubTotal by remember { mutableStateOf(0L) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    fun load() {
         scope.launch {
-            val bDef = async { runCatching { container.client.api.budgets().budgets }.getOrDefault(emptyList()) }
-            val gDef = async { runCatching { container.client.api.goals().goals }.getOrDefault(emptyList()) }
-            val sDef = async { runCatching { container.client.api.subscriptions() }.getOrNull() }
-            budgets = bDef.await()
-            goals = gDef.await()
-            val subResp = sDef.await()
-            subs = subResp?.list.orEmpty()
-            monthlySubTotal = subResp?.effectiveMonthlyTotal ?: 0L
+            errorMsg = null
+            try {
+                coroutineScope {
+                    val bDef = async { container.client.api.budgets().budgets }
+                    val gDef = async { container.client.api.goals().goals }
+                    val sDef = async { container.client.api.subscriptions() }
+                    budgets = bDef.await()
+                    goals = gDef.await()
+                    val subResp = sDef.await()
+                    subs = subResp.list
+                    monthlySubTotal = subResp.effectiveMonthlyTotal
+                }
+            } catch (e: Exception) {
+                errorMsg = container.client.extractErrorMessage(e)
+            }
         }
     }
+
+    LaunchedEffect(Unit) { load() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("预算 · 目标 · 订阅", fontWeight = FontWeight.Bold) },
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "返回") }
+            },
+            actions = {
+                IconButton(onClick = { load() }) { Icon(Icons.Rounded.Refresh, contentDescription = "刷新") }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
         )
@@ -85,6 +100,13 @@ fun PlanningScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (!errorMsg.isNullOrBlank()) {
+                item {
+                    HomeCard {
+                        Text("计划数据加载失败：$errorMsg", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = tab == "budgets", onClick = { tab = "budgets" }, label = { Text("预算 (${budgets.size})") })

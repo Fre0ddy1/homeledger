@@ -54,7 +54,9 @@ fun InvestmentsScreen(
 
     fun load() {
         scope.launch {
-            data = runCatching { container.client.api.investments() }.getOrNull()
+            runCatching { container.client.api.investments() }
+                .onSuccess { data = it }
+                .onFailure { notice = "加载投资持仓失败：${container.client.extractErrorMessage(it)}" }
         }
     }
 
@@ -72,8 +74,9 @@ fun InvestmentsScreen(
                     onClick = {
                         syncing = true
                         scope.launch {
-                            val ok = runCatching { container.client.api.syncInvestments().ok }.getOrDefault(false)
-                            notice = if (ok) "已完成最新净值与行情同步" else "行情同步失败，请稍后重试"
+                            runCatching { container.client.api.syncInvestments() }
+                                .onSuccess { r -> notice = if (r.ok) "已完成最新净值与行情同步" else (r.error ?: "行情同步失败") }
+                                .onFailure { e -> notice = "行情同步失败：${container.client.extractErrorMessage(e)}" }
                             load()
                             syncing = false
                         }

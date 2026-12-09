@@ -60,6 +60,7 @@ import com.homeledger.android.core.ui.theme.WarnAmber
 import com.homeledger.android.core.ui.theme.expenseColor
 import com.homeledger.android.core.ui.theme.incomeColor
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 
@@ -67,6 +68,7 @@ import java.time.YearMonth
 @Composable
 fun HomeScreen(
     container: AppContainer,
+    refreshTick: Int = 0,
     onOpenNewTxn: () -> Unit,
     onNavigate: (String) -> Unit
 ) {
@@ -93,17 +95,19 @@ fun HomeScreen(
                 val toDate = ym.atEndOfMonth().toString()
                 val monthStr = ym.toString()
 
-                val accDeferred = async { container.client.api.accounts() }
-                val sumDeferred = async { container.client.api.summary(from = fromDate, to = toDate) }
-                val txnDeferred = async { runCatching { container.client.api.transactions(month = monthStr, pageSize = 6) }.getOrNull() }
-                val bDeferred = async { runCatching { container.client.api.budgets() }.getOrNull() }
-                val lDeferred = async { runCatching { container.client.api.ledgers() }.getOrNull() }
+                coroutineScope {
+                    val accDeferred = async { container.client.api.accounts() }
+                    val sumDeferred = async { container.client.api.summary(from = fromDate, to = toDate) }
+                    val txnDeferred = async { runCatching { container.client.api.transactions(month = monthStr, pageSize = 6) }.getOrNull() }
+                    val bDeferred = async { runCatching { container.client.api.budgets() }.getOrNull() }
+                    val lDeferred = async { runCatching { container.client.api.ledgers() }.getOrNull() }
 
-                accountsResp = accDeferred.await()
-                summary = sumDeferred.await()
-                recentTxns = txnDeferred.await()?.items.orEmpty()
-                budgets = bDeferred.await()?.budgets.orEmpty().take(3)
-                ledgers = lDeferred.await()?.ledgers.orEmpty()
+                    accountsResp = accDeferred.await()
+                    summary = sumDeferred.await()
+                    recentTxns = txnDeferred.await()?.items.orEmpty()
+                    budgets = bDeferred.await()?.budgets.orEmpty().take(3)
+                    ledgers = lDeferred.await()?.ledgers.orEmpty()
+                }
             } catch (e: Exception) {
                 errorMsg = container.client.extractErrorMessage(e)
             } finally {
@@ -112,7 +116,7 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(config?.currentLedgerId) {
+    LaunchedEffect(config?.currentLedgerId, refreshTick) {
         if (config != null) refresh()
     }
 

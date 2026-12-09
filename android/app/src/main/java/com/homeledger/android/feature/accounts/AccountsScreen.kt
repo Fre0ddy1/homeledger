@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -83,12 +84,20 @@ fun AccountsScreen(
     var accounts by remember { mutableStateOf<List<AccountDto>>(emptyList()) }
     var overview by remember { mutableStateOf<AccountsResponse?>(null) }
     var showCreate by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var noticeIsError by remember { mutableStateOf(false) }
 
     fun load() {
         scope.launch {
-            val resp = runCatching { container.client.api.accounts() }.getOrNull()
-            accounts = resp?.accounts.orEmpty().filter { !it.isArchived }
-            overview = resp
+            runCatching { container.client.api.accounts() }
+                .onSuccess { resp ->
+                    accounts = resp.accounts.filter { !it.isArchived }
+                    overview = resp
+                }
+                .onFailure { e ->
+                    notice = "加载账户失败：${container.client.extractErrorMessage(e)}"
+                    noticeIsError = true
+                }
         }
     }
 
@@ -104,6 +113,7 @@ fun AccountsScreen(
                 IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "返回") }
             },
             actions = {
+                IconButton(onClick = { load() }) { Icon(Icons.Rounded.Refresh, contentDescription = "刷新") }
                 IconButton(onClick = { showCreate = true }) { Icon(Icons.Rounded.Add, contentDescription = "新增账户") }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
@@ -114,6 +124,17 @@ fun AccountsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (!notice.isNullOrBlank()) {
+                item {
+                    HomeCard {
+                        Text(
+                            text = notice!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (noticeIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
             item {
                 HomeCard(title = "资产与负债汇总") {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -153,8 +174,22 @@ fun AccountsScreen(
             onCreate = { req ->
                 scope.launch {
                     runCatching { container.client.api.createAccount(req) }
-                    showCreate = false
-                    load()
+                        .onSuccess { resp ->
+                            if (resp.ok) {
+                                showCreate = false
+                                notice = "已创建账户「${req.name}」"
+                                noticeIsError = false
+                                load()
+                            } else {
+                                notice = resp.error ?: "创建失败"
+                                noticeIsError = true
+                            }
+                        }
+                        .onFailure { e ->
+                            notice = "创建账户失败：${container.client.extractErrorMessage(e)}"
+                            noticeIsError = true
+                            showCreate = false
+                        }
                 }
             }
         )
@@ -275,14 +310,17 @@ private fun CreateAccountDialog(
         confirmButton = {
             Button(onClick = {
                 if (name.isBlank()) return@Button
-                val balText = if (isLiability && !balance.startsWith("-") && balance != "0") "-$balance" else balance
+                val cleanBal = balance.trim().ifBlank { "0" }
+                val cleanLimit = creditLimit.trim().ifBlank { "0" }
+                val isZeroBal = cleanBal == "0" || cleanBal == "0.0" || cleanBal == "0.00"
+                val balText = if (isLiability && !cleanBal.startsWith("-") && !isZeroBal) "-$cleanBal" else cleanBal
                 onCreate(
                     CreateAccountRequest(
                         name = name.trim(),
                         type = type,
                         logoKey = logoKey,
                         initialBalance = balText,
-                        creditLimit = if (isLiability) creditLimit else "0"
+                        creditLimit = if (isLiability) cleanLimit else "0"
                     )
                 )
             }) { Text("创建") }

@@ -3,6 +3,7 @@ package com.homeledger.android.core.network
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -44,10 +45,16 @@ interface HomeLedgerApi {
     ): TransactionsResponse
 
     @POST("api/open/transactions")
-    suspend fun createTransaction(@Body body: CreateTxnRequest): CreateTxnResponse
+    suspend fun createTransaction(
+        @Body body: CreateTxnRequest,
+        @Header("X-Ledger-Id") ledgerIdHeader: String? = null
+    ): CreateTxnResponse
 
     @DELETE("api/open/transactions/{id}")
-    suspend fun deleteTransaction(@Path("id") id: Long): SimpleOkResponse
+    suspend fun deleteTransaction(
+        @Path("id") id: Long,
+        @Header("X-Ledger-Id") ledgerIdHeader: String? = null
+    ): SimpleOkResponse
 
     @POST("api/open/transactions/{id}/refund")
     suspend fun refundTransaction(@Path("id") id: Long, @Body body: RefundRequest): SimpleOkResponse

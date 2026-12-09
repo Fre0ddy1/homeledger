@@ -39,6 +39,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,9 +77,11 @@ import java.util.Locale
 @Composable
 fun TransactionsScreen(
     container: AppContainer,
+    refreshTick: Int = 0,
     onOpenNewTxn: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val config by container.prefs.configFlow.collectAsState(initial = null)
     var query by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf("") }
     var rows by remember { mutableStateOf<List<TransactionDto>>(emptyList()) }
@@ -107,7 +110,7 @@ fun TransactionsScreen(
         }
     }
 
-    LaunchedEffect(selectedType) { load() }
+    LaunchedEffect(selectedType, config?.currentLedgerId, refreshTick) { load() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(

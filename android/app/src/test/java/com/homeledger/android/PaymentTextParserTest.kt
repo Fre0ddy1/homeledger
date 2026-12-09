@@ -117,6 +117,31 @@ class PaymentTextParserTest {
     }
 
     @Test
+    fun parsesWeChatPayAndAlipayIncomeWithoutBrandMisclassification() {
+        val wxIncome = PaymentTextParser.parse(
+            packageName = "com.tencent.mm",
+            title = "微信支付",
+            text = "微信支付收款到账 88.50 元，已存入零钱",
+            timestampMs = fixedTs,
+            zoneId = shanghai
+        )
+        assertNotNull(wxIncome)
+        assertEquals("income", wxIncome!!.txnType)
+        assertEquals(8850L, wxIncome.amountCents)
+
+        val aliIncome = PaymentTextParser.parse(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "支付宝",
+            text = "支付宝收款 200.00 元已到账余额宝",
+            timestampMs = fixedTs,
+            zoneId = shanghai
+        )
+        assertNotNull(aliIncome)
+        assertEquals("income", aliIncome!!.txnType)
+        assertEquals(20000L, aliIncome.amountCents)
+    }
+
+    @Test
     fun rejectsOtpEvenIfContainsDigits() {
         val p = PaymentTextParser.parse(
             packageName = "com.android.mms",

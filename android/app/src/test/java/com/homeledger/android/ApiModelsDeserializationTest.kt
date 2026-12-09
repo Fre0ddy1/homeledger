@@ -5,6 +5,7 @@ import com.homeledger.android.core.network.AccountDto
 import com.homeledger.android.core.network.AccountsResponse
 import com.homeledger.android.core.network.BudgetsResponse
 import com.homeledger.android.core.network.CashflowResponse
+import com.homeledger.android.core.network.FinanceOverviewResponse
 import com.homeledger.android.core.network.InvestmentsResponse
 import com.homeledger.android.core.network.SubscriptionsResponse
 import com.homeledger.android.core.network.SummaryResponse
@@ -104,6 +105,23 @@ class ApiModelsDeserializationTest {
         val invRaw = """{ "ok": true, "summary": { "market_value_base_cents": 500000, "cost_base_cents": 480000, "total_pnl_base_cents": 20000, "day_pnl_base_cents": 320 }, "holdings": [] }"""
         val inv = json.decodeFromString(InvestmentsResponse.serializer(), invRaw)
         assertEquals(320L, inv.summary.effectiveDayPnlCents)
+
+        // /api/open/finance 返回的 SQLite 原始行中 is_archived 是整数 0/1，而非 JSON boolean
+        val financeRaw = """
+            {
+              "ok": true,
+              "cards": [
+                { "id": 5, "name": "招行信用卡", "type": "credit", "currency": "CNY", "balance_cents": -320000, "credit_limit": 5000000, "bill_day": 5, "due_day": 23, "is_archived": 0 }
+              ],
+              "loans": [
+                { "id": 9, "name": "房贷", "institution": "招商银行", "term_n": 360, "balance_cents": -120000000 }
+              ]
+            }
+        """.trimIndent()
+        val fin = json.decodeFromString(FinanceOverviewResponse.serializer(), financeRaw)
+        assertEquals(1, fin.cards.size)
+        assertEquals(false, fin.cards[0].isArchived)
+        assertEquals(1, fin.loans.size)
     }
 
     @Test

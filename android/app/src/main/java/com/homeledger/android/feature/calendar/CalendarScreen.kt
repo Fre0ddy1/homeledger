@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +50,12 @@ import com.homeledger.android.core.ui.theme.incomeColor
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
+
+private fun compactDayMoney(sign: String, cents: Long): String {
+    return if (cents >= 100L) "$sign${cents / 100}"
+    else String.format(Locale.US, "%s%.1f", sign, cents / 100.0)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,10 +67,14 @@ fun CalendarScreen(
     var currentMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember { mutableStateOf(LocalDate.now().toString()) }
     var data by remember { mutableStateOf<CalendarResponse?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
 
     fun load(ym: YearMonth, date: String) {
         scope.launch {
-            data = runCatching { container.client.api.calendar(ym.toString(), date) }.getOrNull()
+            errorMsg = null
+            runCatching { container.client.api.calendar(ym.toString(), date) }
+                .onSuccess { data = it }
+                .onFailure { errorMsg = container.client.extractErrorMessage(it) }
         }
     }
 
@@ -79,6 +90,9 @@ fun CalendarScreen(
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "返回") }
             },
+            actions = {
+                IconButton(onClick = { load(currentMonth, selectedDate) }) { Icon(Icons.Rounded.Refresh, contentDescription = "刷新") }
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
         )
 
@@ -87,6 +101,13 @@ fun CalendarScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (!errorMsg.isNullOrBlank()) {
+                item {
+                    HomeCard {
+                        Text("日历加载失败：$errorMsg", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             item {
                 HomeCard {
                     Row(
@@ -95,8 +116,9 @@ fun CalendarScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = {
-                            currentMonth = currentMonth.minusMonths(1)
-                            selectedDate = currentMonth.atDay(1).toString()
+                            val next = currentMonth.minusMonths(1)
+                            currentMonth = next
+                            selectedDate = if (next == YearMonth.now()) LocalDate.now().toString() else next.atDay(1).toString()
                         }) { Icon(Icons.Rounded.ChevronLeft, contentDescription = "上月") }
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -110,8 +132,9 @@ fun CalendarScreen(
                         }
 
                         IconButton(onClick = {
-                            currentMonth = currentMonth.plusMonths(1)
-                            selectedDate = currentMonth.atDay(1).toString()
+                            val next = currentMonth.plusMonths(1)
+                            currentMonth = next
+                            selectedDate = if (next == YearMonth.now()) LocalDate.now().toString() else next.atDay(1).toString()
                         }) { Icon(Icons.Rounded.ChevronRight, contentDescription = "下月") }
                     }
 
@@ -156,14 +179,14 @@ fun CalendarScreen(
                                                 )
                                                 if (stat != null && stat.expense > 0L) {
                                                     Text(
-                                                        text = "-${stat.expense / 100}",
+                                                        text = compactDayMoney("-", stat.expense),
                                                         fontSize = 9.sp,
                                                         color = expenseColor(),
                                                         maxLines = 1
                                                     )
                                                 } else if (stat != null && stat.income > 0L) {
                                                     Text(
-                                                        text = "+${stat.income / 100}",
+                                                        text = compactDayMoney("+", stat.income),
                                                         fontSize = 9.sp,
                                                         color = incomeColor(),
                                                         maxLines = 1

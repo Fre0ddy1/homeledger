@@ -1,7 +1,38 @@
 package com.homeledger.android.core.network
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+
+/**
+ * 兼容后端同时存在的 JSON Boolean（true/false）与 SQLite 原始整型（1/0），
+ * 防止 /api/open/finance 等接口返回 is_archived: 0 时反序列化失败。
+ */
+object FlexibleBooleanSerializer : KSerializer<Boolean> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleBoolean", PrimitiveKind.BOOLEAN)
+
+    override fun serialize(encoder: Encoder, value: Boolean) {
+        encoder.encodeBoolean(value)
+    }
+
+    override fun deserialize(decoder: Decoder): Boolean {
+        val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeBoolean()
+        val el = jsonDecoder.decodeJsonElement() as? JsonPrimitive ?: return false
+        el.booleanOrNull?.let { return it }
+        el.intOrNull?.let { return it != 0 }
+        return el.content.equals("true", ignoreCase = true) || el.content == "1"
+    }
+}
 
 @Serializable
 data class LoginRequest(
@@ -92,6 +123,7 @@ data class AccountDto(
     @SerialName("due_day") val dueDay: Int? = null,
     val institution: String? = null,
     @SerialName("include_in_net") val includeInNet: Int = 1,
+    @Serializable(with = FlexibleBooleanSerializer::class)
     @SerialName("is_archived") val isArchived: Boolean = false
 ) {
     val isLiabilityType: Boolean

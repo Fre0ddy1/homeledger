@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,18 +48,27 @@ fun FinanceScreen(
 ) {
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<FinanceOverviewResponse?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    fun load() {
         scope.launch {
-            data = runCatching { container.client.api.finance() }.getOrNull()
+            errorMsg = null
+            runCatching { container.client.api.finance() }
+                .onSuccess { data = it }
+                .onFailure { errorMsg = container.client.extractErrorMessage(it) }
         }
     }
+
+    LaunchedEffect(Unit) { load() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("信贷与分期", fontWeight = FontWeight.Bold) },
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "返回") }
+            },
+            actions = {
+                IconButton(onClick = { load() }) { Icon(Icons.Rounded.Refresh, contentDescription = "刷新") }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
         )
@@ -68,6 +78,13 @@ fun FinanceScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (!errorMsg.isNullOrBlank()) {
+                item {
+                    HomeCard {
+                        Text("信贷数据加载失败：$errorMsg", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             val cards = data?.cards.orEmpty()
             val loans = data?.loans.orEmpty()
 

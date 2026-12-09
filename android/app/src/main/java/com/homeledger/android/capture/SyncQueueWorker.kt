@@ -42,7 +42,8 @@ class SyncQueueWorker(
                 when (item.actionType) {
                     "CREATE_TXN" -> {
                         val body = container.client.json.decodeFromString<CreateTxnRequest>(item.payloadJson)
-                        val resp = container.client.api.createTransaction(body)
+                        val ledgerHdr = item.ledgerId.takeIf { it > 0L }?.toString()
+                        val resp = container.client.api.createTransaction(body, ledgerHdr)
                         if (resp.ok && resp.id > 0L) {
                             dao.updateState(item.id, "DONE", item.retryCount, null)
                             if (item.captureId != null) {
@@ -60,8 +61,9 @@ class SyncQueueWorker(
                     }
                     "DELETE_TXN" -> {
                         val txnId = item.payloadJson.toLongOrNull() ?: 0L
+                        val ledgerHdr = item.ledgerId.takeIf { it > 0L }?.toString()
                         if (txnId > 0L) {
-                            container.client.api.deleteTransaction(txnId)
+                            container.client.api.deleteTransaction(txnId, ledgerHdr)
                         }
                         dao.updateState(item.id, "DONE", item.retryCount, null)
                     }

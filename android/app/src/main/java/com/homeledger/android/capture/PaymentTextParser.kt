@@ -151,11 +151,18 @@ object PaymentTextParser {
         return intPart * 100L + fracPart
     }
 
+    private val BRAND_NOISE_FOR_TYPE = listOf("微信支付", "支付宝", "支付助手", "财付通", "云闪付", "微信收款助手", "收款助手")
+
     private fun detectType(text: String): String {
-        if (REFUND_KEYWORDS.any { text.contains(it) }) return "refund"
-        if (TRANSFER_KEYWORDS.any { text.contains(it) }) return "transfer"
-        val hasIncome = INCOME_KEYWORDS.any { text.contains(it) }
-        val hasExpense = EXPENSE_KEYWORDS.any { text.contains(it) }
+        // 先剔除「微信支付」「支付宝」等应用/品牌名，避免名称中的「支付」二字把收款误判为支出
+        var cleaned = text
+        for (brand in BRAND_NOISE_FOR_TYPE) {
+            cleaned = cleaned.replace(brand, " ")
+        }
+        if (REFUND_KEYWORDS.any { cleaned.contains(it) }) return "refund"
+        if (TRANSFER_KEYWORDS.any { cleaned.contains(it) }) return "transfer"
+        val hasIncome = INCOME_KEYWORDS.any { cleaned.contains(it) }
+        val hasExpense = EXPENSE_KEYWORDS.any { cleaned.contains(it) }
         return when {
             hasIncome && !hasExpense -> "income"
             hasExpense -> "expense"

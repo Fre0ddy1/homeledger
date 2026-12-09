@@ -85,7 +85,7 @@ interface PendingCaptureDao {
     @Query("SELECT * FROM pending_captures WHERE status = 'PENDING' ORDER BY createdAtMs DESC")
     fun observePending(): Flow<List<PendingCaptureEntity>>
 
-    @Query("SELECT COUNT(*) FROM pending_captures WHERE status = 'PENDING'")
+    @Query("SELECT COUNT(*) FROM pending_captures WHERE status IN ('PENDING', 'QUEUED_SYNC')")
     fun observePendingCount(): Flow<Int>
 
     @Query("SELECT * FROM pending_captures WHERE id = :id LIMIT 1")

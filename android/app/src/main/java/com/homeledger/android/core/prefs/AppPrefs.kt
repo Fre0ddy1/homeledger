@@ -161,7 +161,13 @@ class AppPrefs(private val context: Context) {
     }
 
     suspend fun setCurrentLedgerId(ledgerId: Long) {
-        context.dataStore.edit { it[Keys.LEDGER_ID] = ledgerId }
+        context.dataStore.edit { p ->
+            if (p[Keys.LEDGER_ID] != ledgerId) {
+                // 切换账本时清空旧账本的默认兜底账户，防止自动记账串账本导致 400
+                p[Keys.DEFAULT_ACC_ID] = 0L
+            }
+            p[Keys.LEDGER_ID] = ledgerId
+        }
     }
 
     suspend fun setCaptureMode(mode: CaptureMode) {

@@ -27,6 +27,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,9 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.homeledger.android.AppContainer
 import com.homeledger.android.capture.CapturePipeline
 import com.homeledger.android.capture.RomKeepAliveHelper
@@ -62,8 +66,12 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CaptureInboxScreen(container: AppContainer) {
+fun CaptureInboxScreen(
+    container: AppContainer,
+    onDataMutated: () -> Unit = {}
+) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val allCaptures by container.db.pendingCaptureDao().observeAll().collectAsState(initial = emptyList())
     var filterTab by remember { mutableStateOf("PENDING") } // PENDING / ALL
@@ -74,8 +82,17 @@ fun CaptureInboxScreen(container: AppContainer) {
     var feedback by remember { mutableStateOf<String?>(null) }
     var feedbackIsError by remember { mutableStateOf(false) }
     var busyCaptureId by remember { mutableStateOf<Long?>(null) }
+    var resumeTick by remember { mutableStateOf(0) }
 
-    val keepAlive = remember(allCaptures.size) { RomKeepAliveHelper.inspect(context) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val keepAlive = remember(allCaptures.size, resumeTick) { RomKeepAliveHelper.inspect(context) }
 
     fun loadLedgerMeta() {
         scope.launch {
@@ -218,6 +235,7 @@ fun CaptureInboxScreen(container: AppContainer) {
                                 busyCaptureId = null
                                 feedback = res.message
                                 feedbackIsError = !res.success && !res.queuedOffline
+                                if (res.success) onDataMutated()
                                 if (res.needsAccount) {
                                     if (accounts.isEmpty()) loadLedgerMeta()
                                     editingItem = item
@@ -242,6 +260,7 @@ fun CaptureInboxScreen(container: AppContainer) {
                                 busyCaptureId = null
                                 feedback = res.message
                                 feedbackIsError = !res.success && !res.queuedOffline
+                                if (res.success) onDataMutated()
                             }
                         }
                     )
@@ -276,6 +295,7 @@ fun CaptureInboxScreen(container: AppContainer) {
                     busyCaptureId = null
                     feedback = res.message
                     feedbackIsError = !res.success && !res.queuedOffline
+                    if (res.success) onDataMutated()
                     if (res.success || res.queuedOffline) {
                         editingItem = null
                     }
@@ -444,23 +464,38 @@ private fun EditCaptureSheet(
     var txnType by remember { mutableStateOf(item.txnType) }
     var amountStr by remember { mutableStateOf(String.format(Locale.US, "%.2f", item.amountCents / 100.0)) }
     var merchant by remember { mutableStateOf(item.merchant) }
-    var selectedAccId by remember(accounts) {
+    var selectedAccId by remember(item.id) {
         mutableStateOf(
             item.accountId
                 ?: CapturePipeline.matchAccountByHint(item.accountHint, accounts)
                 ?: accounts.firstOrNull()?.id
         )
     }
-    var selectedToAccId by remember(accounts) {
+    var selectedToAccId by remember(item.id) {
         mutableStateOf(accounts.firstOrNull { it.id != selectedAccId }?.id)
     }
-    var selectedCatId by remember(categories) {
+    var selectedCatId by remember(item.id) {
         mutableStateOf(
             item.categoryId
                 ?: item.categoryName?.let { hint ->
                     categories.firstOrNull { it.name.contains(hint, ignoreCase = true) || it.displayName.contains(hint, ignoreCase = true) }?.id
                 }
         )
+    }
+    LaunchedEffect(accounts) {
+        if (selectedAccId == null && accounts.isNotEmpty()) {
+            selectedAccId = CapturePipeline.matchAccountByHint(item.accountHint, accounts) ?: accounts.firstOrNull()?.id
+        }
+        if (selectedToAccId == null && accounts.size >= 2) {
+            selectedToAccId = accounts.firstOrNull { it.id != selectedAccId }?.id
+        }
+    }
+    LaunchedEffect(categories) {
+        if (selectedCatId == null && !item.categoryName.isNullOrBlank()) {
+            selectedCatId = categories.firstOrNull {
+                it.name.contains(item.categoryName, ignoreCase = true) || it.displayName.contains(item.categoryName, ignoreCase = true)
+            }?.id
+        }
     }
     var note by remember { mutableStateOf(item.note) }
     var localErr by remember { mutableStateOf<String?>(null) }
