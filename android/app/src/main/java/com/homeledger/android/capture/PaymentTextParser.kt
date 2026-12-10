@@ -1,5 +1,7 @@
 package com.homeledger.android.capture
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -85,8 +87,12 @@ object PaymentTextParser {
         "收到转账", "收到红包", "收到一笔", "收到了", "收益到账", "发薪", "工资", "奖金", "代发", "分红"
     )
 
-    private val TRANSFER_KEYWORDS = listOf("转账", "还款", "自转", "提现", "充值", "转至本人", "信用卡还款", "还花呗", "还白条")
-    private val INCOME_KEYWORDS = listOf("收入", "收到", "收益", "红包")
+    private val TRANSFER_KEYWORDS = listOf(
+        "转账", "还款", "自转", "提现", "充值", "转至本人", "信用卡还款", "还花呗", "还白条",
+        "申购", "认购", "定投", "买基金", "买入基金", "基金买入", "购买基金", "购买理财", "买入理财", "银证转账"
+    )
+    private val INVESTMENT_KEYWORDS = listOf("基金", "理财", "申购", "认购", "定投", "赎回", "银证转账", "证券")
+    private val INCOME_KEYWORDS = listOf("收入", "收到", "收益", "红包", "赎回")
     private val EXPENSE_KEYWORDS = listOf("支付", "付款", "消费", "支出", "扣款", "扣费", "转出", "代扣", "刷卡", "买单", "付给")
 
     private val CATEGORY_KEYWORDS: List<Pair<List<String>, String>> = listOf(
@@ -98,10 +104,21 @@ object PaymentTextParser {
         listOf("电影", "猫眼", "网易云", "QQ音乐", "腾讯视频", "爱奇艺", "B站", "Steam", "Netflix", "Spotify", "会员") to "娱乐"
     )
 
+    /**
+     * 金额数字组（核心修复）：
+     * - 千分位分支必须含至少一个逗号（`+` 而非 `*`），避免 `70000` 被 `[0-9]{1,3}` 截断成 `700`；
+     * - 末尾 `(?!\d)` 禁止在数字中间提前截断；
+     * - 捕获组 2 可选匹配「万」（如 `7万元` = 70,000 元）。
+     */
+    private const val NUM_GROUP = "((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]{1,2})?)(?!\\d)\\s*(万)?"
+
     private val AMOUNT_PATTERNS = listOf(
-        Regex("(?:人民币|RMB|CNY|¥|￥)\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*元?"),
-        Regex("(?:支付|付款|消费|支出|扣款|扣费|收款|收钱|到账|入账|转出|转入|退款|金额|交易|还款|提现|转账|收到)[^\\d¥￥]{0,10}(?:人民币|RMB|CNY|¥|￥)?\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*元?"),
-        Regex("([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*元")
+        // 1. 最高优先级：明确币种前缀（人民币 / RMB / CNY / ¥ / ￥）
+        Regex("(?:人民币|RMB|CNY|¥|￥)\\s*$NUM_GROUP\\s*元?", RegexOption.IGNORE_CASE),
+        // 2. 次高优先级：明确「元 / 万元」后缀（防止基金代码如 000700 在无币种前缀时抢先命中动账动词）
+        Regex("$NUM_GROUP\\s*元"),
+        // 3. 兜底：无币种符号且无「元」字时，按动账动词紧邻数字提取
+        Regex("(?:支付|付款|消费|支出|扣款|扣费|收款|收钱|到账|入账|转出|转入|退款|金额|交易|还款|提现|转账|收到|申购|认购|买入|赎回|定投|购买|成交)[^\\d¥￥]{0,12}$NUM_GROUP", RegexOption.IGNORE_CASE)
     )
 
     private val MERCHANT_PATTERNS = listOf(
@@ -149,7 +166,9 @@ object PaymentTextParser {
         if (categoryHint != null) confidence += 0.05f
         // 若支付宝/微信消费通知未说明实际扣款卡（可能是通过招行/工行等银行卡支付），降权进入待确认，等待银行通知校准
         if (!explicitFunding && txnType == "expense") confidence = minOf(confidence, 0.78f)
-        if (txnType == "transfer" || txnType == "refund") confidence = minOf(confidence, 0.72f)
+        if (txnType == "transfer" || txnType == "refund" || INVESTMENT_KEYWORDS.any { combined.contains(it) }) {
+            confidence = minOf(confidence, 0.72f)
+        }
         confidence = confidence.coerceIn(0.1f, 0.99f)
 
         val needsAi = (txnType == "expense" && categoryHint == null) || merchant == sourceLabel || merchant.isBlank()
@@ -174,22 +193,37 @@ object PaymentTextParser {
     }
 
     internal fun extractAmountCents(text: String): Long? {
-        // 先剔除「余额xxx元」片段避免误提取账户余额为消费金额（但保留「余额宝」本体不误伤前文）
-        val stripped = text.replace(Regex("(?:当前|可用|活期|账户)?余额(?!宝)[^，,。；;\\s]{0,16}"), " ")
+        // 1. 剔除应用/品牌名（防止「支付宝 你有28积分」把「支付宝」的「支付」当动账动词）
+        var stripped = text
+        for (brand in BRAND_NOISE_FOR_TYPE) {
+            stripped = stripped.replace(brand, " ")
+        }
+        // 2. 剔除「余额xxx元」、日期时间、卡尾号及基金/产品代码，避免误提取非金额数字
+        stripped = stripped
+            .replace(Regex("(?:当前|可用|活期|账户)?余额(?!宝)[^，,。；;\\s]{0,16}"), " ")
+            .replace(Regex("(?:20\\d{2}[-/年])?\\d{1,2}[-/月]\\d{1,2}[日号]?(?:\\s*\\d{1,2}:\\d{2}(?::\\d{2})?)?"), " ")
+            .replace(Regex("\\d{1,2}:\\d{2}(?::\\d{2})?"), " ")
+            .replace(Regex("(?:尾号|账户|卡号\\*?|\\*{2,4})\\d{4}"), " ")
+            .replace(Regex("[(（]\\d{4}[)）]"), " ")
+            .replace(Regex("(?:代码|编号|单号)[:：\\s#]*[A-Za-z0-9]{4,20}"), " ")
+            .replace(Regex("(?<![\\d.])0\\d{4,7}[A-Za-z]?(?![\\d.])"), " ")
+
         for (pattern in AMOUNT_PATTERNS) {
             val m = pattern.find(stripped) ?: continue
-            val cents = decimalToCents(m.groupValues[1])
+            val isWan = m.groupValues.getOrNull(2) == "万"
+            val cents = decimalToCents(m.groupValues[1], isWan)
             if (cents != null && cents > 0L) return cents
         }
         return null
     }
 
-    private fun decimalToCents(raw: String): Long? {
+    private fun decimalToCents(raw: String, isWan: Boolean = false): Long? {
         val cleaned = raw.replace(",", "").trim()
-        val m = Regex("^(\\d+)(?:\\.(\\d{1,2}))?$").matchEntire(cleaned) ?: return null
-        val intPart = m.groupValues[1].toLongOrNull() ?: return null
-        val fracPart = (m.groupValues[2] + "00").take(2).toLongOrNull() ?: 0L
-        return intPart * 100L + fracPart
+        if (!Regex("^\\d+(?:\\.\\d{1,4})?$").matches(cleaned)) return null
+        return runCatching {
+            val scale = if (isWan) BigDecimal(1_000_000L) else BigDecimal(100L)
+            BigDecimal(cleaned).multiply(scale).setScale(0, RoundingMode.HALF_UP).longValueExact()
+        }.getOrNull()
     }
 
     private fun detectType(text: String): String {
@@ -212,6 +246,12 @@ object PaymentTextParser {
         if (isStrongIncome && !hasExplicitSelfOutflow) return "income"
 
         if (TRANSFER_KEYWORDS.any { cleaned.contains(it) }) return "transfer"
+        // 基金/理财买入/扣款（非分红/收益/赎回）归入转账待确认，避免把大额投资误记成日常消费支出
+        if ((cleaned.contains("基金") || cleaned.contains("理财")) &&
+            !cleaned.contains("分红") && !cleaned.contains("收益") && !cleaned.contains("赎回")
+        ) {
+            return "transfer"
+        }
 
         val hasIncome = INCOME_KEYWORDS.any { cleanedForIncome.contains(it) }
         val hasExpense = EXPENSE_KEYWORDS.any { cleanedForIncome.contains(it) }

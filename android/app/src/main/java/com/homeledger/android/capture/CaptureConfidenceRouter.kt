@@ -51,6 +51,9 @@ object CaptureConfidenceRouter {
         }
 
         if (mode == CaptureMode.AUTO_POST) {
+            if (parsed.txnType == "transfer") {
+                return RoutingDecision(RouteOutcome.PENDING_INBOX, "转账/理财申购需指定目标账户，请在收件箱核对")
+            }
             return if (hasMappedAccount) {
                 RoutingDecision(RouteOutcome.AUTO_POST, "全自动模式直接入账")
             } else {

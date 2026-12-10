@@ -206,6 +206,71 @@ class PaymentTextParserTest {
     }
 
     @Test
+    fun parsesLargeUnformattedAmountsAndCmbFundPurchaseAccurately() {
+        // 核心回归：无千分位逗号的大额数字 70000 不能被截断为 700
+        val fund1 = PaymentTextParser.parse(
+            packageName = "cmb.pb",
+            title = "招商银行动账通知",
+            text = "您尾号8812的储蓄卡买入基金人民币70000.00元，余额12000.00元",
+            timestampMs = fixedTs,
+            zoneId = shanghai
+        )
+        assertNotNull(fund1)
+        assertEquals(7_000_000L, fund1!!.amountCents)
+        assertEquals("招商银行储蓄卡(8812)", fund1.accountHint)
+        assertEquals("transfer", fund1.txnType)
+        assertTrue(fund1.confidence <= 0.75f)
+
+        // 无「元」后缀且无逗号：基金扣款人民币70000
+        val fund2 = PaymentTextParser.parse(
+            packageName = "cmb.pb",
+            title = "招商银行",
+            text = "您账户8812于12月10日基金扣款人民币70000，可用余额5000.00",
+            timestampMs = fixedTs,
+            zoneId = shanghai
+        )
+        assertNotNull(fund2)
+        assertEquals(7_000_000L, fund2!!.amountCents)
+        assertEquals("transfer", fund2.txnType)
+
+        // 含 6 位基金代码时，绝不能把基金代码 000700 误提取为金额 700
+        val fundWithCode = PaymentTextParser.parse(
+            packageName = "cmb.pb",
+            title = "招商银行",
+            text = "您尾号8812的储蓄卡买入基金000700，扣款70000.00元",
+            timestampMs = fixedTs,
+            zoneId = shanghai
+        )
+        assertNotNull(fundWithCode)
+        assertEquals(7_000_000L, fundWithCode!!.amountCents)
+        assertEquals("transfer", fundWithCode.txnType)
+
+        // 支持「万元」单位与千分位逗号
+        assertEquals(7_000_000L, PaymentTextParser.extractAmountCents("申购基金7万元"))
+        assertEquals(7_000_000L, PaymentTextParser.extractAmountCents("扣款人民币70,000.00元"))
+        assertEquals(100_000L, PaymentTextParser.extractAmountCents("支出人民币1000元"))
+        assertEquals(1_234_567L, PaymentTextParser.extractAmountCents("消费¥12345.67"))
+    }
+
+    @Test
+    fun rejectsAlipayPointsAndJobNotificationsEndToEnd() {
+        assertNull(
+            PaymentTextParser.parse(
+                packageName = "com.eg.android.AlipayGphone",
+                title = "支付宝",
+                text = "你有 28 积分待领取，可兑 5 元红包"
+            )
+        )
+        assertNull(
+            PaymentTextParser.parse(
+                packageName = "com.eg.android.AlipayGphone",
+                title = "支付宝",
+                text = "某某企业向你发来岗位邀请，薪资 18000 元/月"
+            )
+        )
+    }
+
+    @Test
     fun rejectsOtpEvenIfContainsDigits() {
         val p = PaymentTextParser.parse(
             packageName = "com.android.mms",

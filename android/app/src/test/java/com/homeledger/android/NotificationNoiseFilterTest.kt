@@ -42,6 +42,52 @@ class NotificationNoiseFilterTest {
     }
 
     @Test
+    fun blocksAlipayPointsAndJobInvitations() {
+        val points1 = NotificationNoiseFilter.evaluate(
+            "com.eg.android.AlipayGphone",
+            "支付宝",
+            "你有 28 积分待领取，快去使用吧"
+        )
+        assertFalse(points1.allowed)
+
+        val points2 = NotificationNoiseFilter.evaluate(
+            "com.eg.android.AlipayGphone",
+            "支付宝会员",
+            "你的 500 蚂蚁积分即将过期，可兑换 5 元立减红包"
+        )
+        assertFalse(points2.allowed)
+
+        val points3 = NotificationNoiseFilter.evaluate(
+            "com.eg.android.AlipayGphone",
+            "支付宝",
+            "恭喜获得 50 积分，消费 10 元再得 20 积分"
+        )
+        assertFalse(points3.allowed)
+
+        val job1 = NotificationNoiseFilter.evaluate(
+            "com.eg.android.AlipayGphone",
+            "支付宝",
+            "某某科技有限公司向你发来岗位邀请，薪资 15000-25000 元/月"
+        )
+        assertFalse(job1.allowed)
+
+        val job2 = NotificationNoiseFilter.evaluate(
+            "com.eg.android.AlipayGphone",
+            "支付宝就业",
+            "有企业对你感兴趣，诚邀面试高级工程师，月薪 20000 元"
+        )
+        assertFalse(job2.allowed)
+
+        // 真实银行消费顺带赠送积分的通知仍必须放行
+        val realCardWithPoints = NotificationNoiseFilter.evaluate(
+            "cmb.pb",
+            "招商银行",
+            "您尾号8812的信用卡消费人民币128.00元，本次获赠6积分"
+        )
+        assertTrue(realCardWithPoints.allowed)
+    }
+
+    @Test
     fun blocksNormalWeChatFriendChatEvenWithNumbersAndYuan() {
         val chat = NotificationNoiseFilter.evaluate(
             "com.tencent.mm",

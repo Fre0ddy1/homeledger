@@ -327,6 +327,13 @@ class CapturePipeline(
         if (item.status == "APPROVED" && item.remoteTxnId != null) {
             return ApproveResult(true, remoteTxnId = item.remoteTxnId, message = "该笔交易已入账（#${item.remoteTxnId}）")
         }
+        if (item.txnType == "transfer") {
+            return ApproveResult(
+                success = false,
+                needsAccount = true,
+                message = "转账/基金理财申购需要指定转入账户或确认类型，请点击「编辑」后入账"
+            )
+        }
 
         var accountId = item.accountId
         if (accountId == null || accountId <= 0L) {
